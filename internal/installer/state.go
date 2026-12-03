@@ -9,18 +9,20 @@ import (
 )
 
 type InstallState struct {
-	LastUpdated       time.Time       `json:"last_updated"`
-	InstalledFormulae map[string]bool `json:"installed_formulae"`
-	InstalledCasks    map[string]bool `json:"installed_casks"`
-	InstalledNpm      map[string]bool `json:"installed_npm"`
+	LastUpdated         time.Time                  `json:"last_updated"`
+	InstalledFormulae   map[string]bool            `json:"installed_formulae"`
+	InstalledCasks      map[string]bool            `json:"installed_casks"`
+	InstalledNpm        map[string]bool            `json:"installed_npm"`
+	InstalledEcosystems map[string]map[string]bool `json:"installed_ecosystems,omitempty"`
 }
 
 func newInstallState() *InstallState {
 	return &InstallState{
-		LastUpdated:       time.Now(),
-		InstalledFormulae: make(map[string]bool),
-		InstalledCasks:    make(map[string]bool),
-		InstalledNpm:      make(map[string]bool),
+		LastUpdated:         time.Now(),
+		InstalledFormulae:   make(map[string]bool),
+		InstalledCasks:      make(map[string]bool),
+		InstalledNpm:        make(map[string]bool),
+		InstalledEcosystems: make(map[string]map[string]bool),
 	}
 }
 
@@ -59,6 +61,9 @@ func loadState() (*InstallState, error) {
 	}
 	if state.InstalledNpm == nil {
 		state.InstalledNpm = make(map[string]bool)
+	}
+	if state.InstalledEcosystems == nil {
+		state.InstalledEcosystems = make(map[string]map[string]bool)
 	}
 
 	return &state, nil
@@ -147,6 +152,41 @@ func (s *InstallState) reconcileNpmWithSystem(actualNpm map[string]bool) (remove
 	for name := range s.InstalledNpm {
 		if !actualNpm[name] {
 			delete(s.InstalledNpm, name)
+			removed++
+		}
+	}
+	return removed
+}
+
+func (s *InstallState) isEcosystemInstalled(eco, name string) bool {
+	if s.InstalledEcosystems == nil {
+		return false
+	}
+	return s.InstalledEcosystems[eco][name]
+}
+
+func (s *InstallState) markEcosystem(eco, name string) error {
+	if s.InstalledEcosystems == nil {
+		s.InstalledEcosystems = make(map[string]map[string]bool)
+	}
+	if s.InstalledEcosystems[eco] == nil {
+		s.InstalledEcosystems[eco] = make(map[string]bool)
+	}
+	s.InstalledEcosystems[eco][name] = true
+	return s.save()
+}
+
+func (s *InstallState) reconcileEcosystemWithSystem(eco string, actual []string) (removed int) {
+	if s.InstalledEcosystems == nil || s.InstalledEcosystems[eco] == nil {
+		return 0
+	}
+	actualSet := make(map[string]bool, len(actual))
+	for _, a := range actual {
+		actualSet[a] = true
+	}
+	for name := range s.InstalledEcosystems[eco] {
+		if !actualSet[name] {
+			delete(s.InstalledEcosystems[eco], name)
 			removed++
 		}
 	}

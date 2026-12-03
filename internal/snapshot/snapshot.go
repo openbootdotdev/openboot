@@ -25,6 +25,8 @@ type Snapshot struct {
 	CatalogMatch  CatalogMatch     `json:"catalog_match"`
 	DockApps      []string         `json:"dock_apps,omitempty"`
 	LoginItems    []LoginItem      `json:"login_items,omitempty"`
+	UnmanagedApps []UnmanagedApp   `json:"unmanaged_apps,omitempty"`
+	DetectedCasks []DetectedCask   `json:"detected_casks,omitempty"`
 	Health        CaptureHealth    `json:"health"`
 }
 
@@ -48,6 +50,9 @@ type PackageSnapshot struct {
 	Taps         []string          `json:"taps"`
 	Npm          []string          `json:"npm"`
 	Bun          []string          `json:"bun,omitempty"`
+	Uv           []string          `json:"uv,omitempty"`
+	Cargo        []string          `json:"cargo,omitempty"`
+	Go           []string          `json:"go,omitempty"`
 	Descriptions map[string]string `json:"-"` // populated during unmarshal, not serialised
 }
 
@@ -83,9 +88,21 @@ func (ps *PackageSnapshot) UnmarshalJSON(data []byte) error { //nolint:gocyclo /
 			Name string `json:"name"`
 			Desc string `json:"desc"`
 		} `json:"bun"`
+		Uv []struct {
+			Name string `json:"name"`
+			Desc string `json:"desc"`
+		} `json:"uv"`
+		Cargo []struct {
+			Name string `json:"name"`
+			Desc string `json:"desc"`
+		} `json:"cargo"`
+		Go []struct {
+			Name string `json:"name"`
+			Desc string `json:"desc"`
+		} `json:"go"`
 	}
 	if err := json.Unmarshal(data, &richObj); err == nil &&
-		(len(richObj.Formulae) > 0 || len(richObj.Casks) > 0 || len(richObj.Npm) > 0 || len(richObj.Bun) > 0) {
+		(len(richObj.Formulae) > 0 || len(richObj.Casks) > 0 || len(richObj.Npm) > 0 || len(richObj.Bun) > 0 || len(richObj.Uv) > 0 || len(richObj.Cargo) > 0 || len(richObj.Go) > 0) {
 		ps.Descriptions = make(map[string]string)
 		for _, p := range richObj.Formulae {
 			ps.Formulae = append(ps.Formulae, p.Name)
@@ -112,6 +129,24 @@ func (ps *PackageSnapshot) UnmarshalJSON(data []byte) error { //nolint:gocyclo /
 				ps.Descriptions[p.Name] = p.Desc
 			}
 		}
+		for _, p := range richObj.Uv {
+			ps.Uv = append(ps.Uv, p.Name)
+			if p.Desc != "" {
+				ps.Descriptions[p.Name] = p.Desc
+			}
+		}
+		for _, p := range richObj.Cargo {
+			ps.Cargo = append(ps.Cargo, p.Name)
+			if p.Desc != "" {
+				ps.Descriptions[p.Name] = p.Desc
+			}
+		}
+		for _, p := range richObj.Go {
+			ps.Go = append(ps.Go, p.Name)
+			if p.Desc != "" {
+				ps.Descriptions[p.Name] = p.Desc
+			}
+		}
 		return nil
 	}
 
@@ -133,6 +168,12 @@ func (ps *PackageSnapshot) UnmarshalJSON(data []byte) error { //nolint:gocyclo /
 				ps.Npm = append(ps.Npm, p.Name)
 			case "bun":
 				ps.Bun = append(ps.Bun, p.Name)
+			case "uv":
+				ps.Uv = append(ps.Uv, p.Name)
+			case "cargo":
+				ps.Cargo = append(ps.Cargo, p.Name)
+			case "go":
+				ps.Go = append(ps.Go, p.Name)
 			default:
 				ps.Formulae = append(ps.Formulae, p.Name)
 			}
@@ -199,4 +240,23 @@ type CatalogMatch struct {
 	Matched   []string `json:"matched"`
 	Unmatched []string `json:"unmatched"`
 	MatchRate float64  `json:"match_rate"`
+}
+
+// UnmanagedApp represents a macOS .app found in /Applications (or ~/Applications)
+// that is not managed by Homebrew, is not a Mac App Store or Apple system app,
+// and has no matching Homebrew Cask.
+type UnmanagedApp struct {
+	Name     string `json:"name"`
+	BundleID string `json:"bundle_id,omitempty"`
+}
+
+// DetectedCask records an app or binary found outside Homebrew that matched a
+// Homebrew Cask in the index. Unambiguous app matches are auto-merged into
+// Packages.Casks; ambiguous matches are kept here for informational review only.
+type DetectedCask struct {
+	Token      string   `json:"token"`
+	SourcePath string   `json:"source_path"`
+	SourceKind string   `json:"source_kind"` // "app" | "bin"
+	Ambiguous  bool     `json:"ambiguous,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
 }

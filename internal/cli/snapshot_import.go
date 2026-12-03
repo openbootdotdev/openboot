@@ -192,6 +192,10 @@ func buildImportConfig(edited *snapshot.Snapshot, dryRun bool) *config.Config {
 	}
 
 	cfg.SnapshotTaps = edited.Packages.Taps
+	cfg.SnapshotBun = edited.Packages.Bun
+	cfg.SnapshotUv = edited.Packages.Uv
+	cfg.SnapshotCargo = edited.Packages.Cargo
+	cfg.SnapshotGo = edited.Packages.Go
 
 	cfg.SnapshotGit = &config.SnapshotGitConfig{
 		UserName:  edited.Git.UserName,
@@ -230,6 +234,16 @@ func buildImportConfig(edited *snapshot.Snapshot, dryRun bool) *config.Config {
 	cfg.SnapshotShellOhMyZsh = edited.Shell.OhMyZsh
 	cfg.SnapshotShellTheme = edited.Shell.Theme
 	cfg.SnapshotShellPlugins = edited.Shell.Plugins
+
+	if len(edited.UnmanagedApps) > 0 {
+		cfg.SnapshotUnmanagedApps = make([]config.UnmanagedApp, len(edited.UnmanagedApps))
+		for i, app := range edited.UnmanagedApps {
+			cfg.SnapshotUnmanagedApps[i] = config.UnmanagedApp{
+				Name:     app.Name,
+				BundleID: app.BundleID,
+			}
+		}
+	}
 
 	return cfg
 }

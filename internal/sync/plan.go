@@ -8,6 +8,7 @@ import (
 	"github.com/openbootdotdev/openboot/internal/brew"
 	"github.com/openbootdotdev/openboot/internal/config"
 	"github.com/openbootdotdev/openboot/internal/dotfiles"
+	"github.com/openbootdotdev/openboot/internal/ecosystem"
 	"github.com/openbootdotdev/openboot/internal/macos"
 	"github.com/openbootdotdev/openboot/internal/npm"
 	"github.com/openbootdotdev/openboot/internal/shell"
@@ -20,12 +21,20 @@ type SyncPlan struct {
 	InstallFormulae []string
 	InstallCasks    []string
 	InstallNpm      []string
+	InstallBun      []string
+	InstallUv       []string
+	InstallCargo    []string
+	InstallGo       []string
 	InstallTaps     []string
 
 	// Packages to uninstall
 	UninstallFormulae []string
 	UninstallCasks    []string
 	UninstallNpm      []string
+	UninstallBun      []string
+	UninstallUv       []string
+	UninstallCargo    []string
+	UninstallGo       []string
 	UninstallTaps     []string
 
 	// Dotfiles
@@ -51,8 +60,12 @@ type SyncResult struct {
 
 // TotalActions returns the number of planned actions.
 func (p *SyncPlan) TotalActions() int {
-	n := len(p.InstallFormulae) + len(p.InstallCasks) + len(p.InstallNpm) + len(p.InstallTaps) +
-		len(p.UninstallFormulae) + len(p.UninstallCasks) + len(p.UninstallNpm) + len(p.UninstallTaps) +
+	n := len(p.InstallFormulae) + len(p.InstallCasks) + len(p.InstallNpm) +
+		len(p.InstallBun) + len(p.InstallUv) + len(p.InstallCargo) + len(p.InstallGo) +
+		len(p.InstallTaps) +
+		len(p.UninstallFormulae) + len(p.UninstallCasks) + len(p.UninstallNpm) +
+		len(p.UninstallBun) + len(p.UninstallUv) + len(p.UninstallCargo) + len(p.UninstallGo) +
+		len(p.UninstallTaps) +
 		len(p.UpdateMacOSPrefs)
 	if p.UpdateDotfiles != "" {
 		n++
@@ -119,10 +132,29 @@ func ExecuteContext(ctx context.Context, plan *SyncPlan, dryRun bool) (*SyncResu
 			}
 		}
 		installSteps = append(installSteps, step)
+		if !dryRun {
+			ecosystem.RefreshPATH()
+		}
 	}
 	installSteps = append(installSteps,
 		executeSyncStep(plan.InstallNpm, "npm", func() error {
 			return npm.Install(plan.InstallNpm, dryRun)
+		}),
+		executeSyncStep(plan.InstallBun, "bun", func() error {
+			_, err := ecosystem.Bun().Install(ctx, plan.InstallBun, dryRun)
+			return err
+		}),
+		executeSyncStep(plan.InstallUv, "uv", func() error {
+			_, err := ecosystem.Uv().Install(ctx, plan.InstallUv, dryRun)
+			return err
+		}),
+		executeSyncStep(plan.InstallCargo, "cargo", func() error {
+			_, err := ecosystem.Cargo().Install(ctx, plan.InstallCargo, dryRun)
+			return err
+		}),
+		executeSyncStep(plan.InstallGo, "go", func() error {
+			_, err := ecosystem.Go().Install(ctx, plan.InstallGo, dryRun)
+			return err
 		}),
 	)
 	for _, s := range installSteps {
@@ -146,6 +178,18 @@ func ExecuteContext(ctx context.Context, plan *SyncPlan, dryRun bool) (*SyncResu
 		}),
 		executeSyncStep(plan.UninstallNpm, "uninstall npm", func() error {
 			return npm.Uninstall(plan.UninstallNpm, dryRun)
+		}),
+		executeSyncStep(plan.UninstallBun, "uninstall bun", func() error {
+			return ecosystem.Bun().Uninstall(ctx, plan.UninstallBun, dryRun)
+		}),
+		executeSyncStep(plan.UninstallUv, "uninstall uv", func() error {
+			return ecosystem.Uv().Uninstall(ctx, plan.UninstallUv, dryRun)
+		}),
+		executeSyncStep(plan.UninstallCargo, "uninstall cargo", func() error {
+			return ecosystem.Cargo().Uninstall(ctx, plan.UninstallCargo, dryRun)
+		}),
+		executeSyncStep(plan.UninstallGo, "uninstall go", func() error {
+			return ecosystem.Go().Uninstall(ctx, plan.UninstallGo, dryRun)
 		}),
 	}
 	for _, s := range uninstallSteps {

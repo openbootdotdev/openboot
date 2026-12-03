@@ -871,3 +871,32 @@ func TestNewSnapshotEditorDescriptionEmptyForUnknown(t *testing.T) {
 	require.Len(t, m.tabs[0].items, 1)
 	assert.Empty(t, m.tabs[0].items[0].description)
 }
+
+func TestSnapshotEditor_DetectedCasksAndUnmanagedApps(t *testing.T) {
+	snap := &snapshot.Snapshot{
+		Packages: snapshot.PackageSnapshot{
+			Casks: []string{"codex-app", "raycast"},
+		},
+		DetectedCasks: []snapshot.DetectedCask{
+			{Token: "codex-app", SourcePath: "/Applications/Codex.app", SourceKind: "app"},
+			{Token: "foo", SourcePath: "/Applications/Foo.app", SourceKind: "app", Ambiguous: true, Candidates: []string{"foo", "foo-pro"}},
+		},
+		UnmanagedApps: []snapshot.UnmanagedApp{
+			{Name: "Internal Tool", BundleID: "com.example.internal"},
+		},
+	}
+
+	m := NewSnapshotEditor(snap)
+	require.Len(t, m.tabs[1].items, 2)
+	assert.Contains(t, m.tabs[1].items[0].description, "(from Codex.app)")
+	assert.NotContains(t, m.tabs[1].items[1].description, "(from ")
+
+	// Uncheck codex-app and verify buildEditedSnapshot drops it from Casks & DetectedCasks
+	// while preserving ambiguous entries and UnmanagedApps.
+	m.tabs[1].items[0].selected = false
+	edited := buildEditedSnapshot(snap, &m)
+	assert.Equal(t, []string{"raycast"}, edited.Packages.Casks)
+	assert.Equal(t, snap.UnmanagedApps, edited.UnmanagedApps)
+	require.Len(t, edited.DetectedCasks, 1)
+	assert.True(t, edited.DetectedCasks[0].Ambiguous)
+}

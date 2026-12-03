@@ -74,11 +74,11 @@ func runSnapshot(cmd *cobra.Command) error {
 	// Explicit flags: route directly to the requested destination(s).
 	// Multiple flags combine (e.g. --local --publish does both).
 	if jsonFlag {
-		return captureJSONSnapshot()
+		return captureJSONSnapshot(dryRunFlag)
 	}
 
 	if localFlag || publishFlag {
-		snap, err := captureEnvironment()
+		snap, err := captureEnvironment(dryRunFlag)
 		if err != nil {
 			return fmt.Errorf("capture environment: %w", err)
 		}
@@ -106,10 +106,10 @@ func runSnapshot(cmd *cobra.Command) error {
 
 	// No explicit flag: interactive if TTY, JSON to stdout otherwise.
 	if !isStdoutTTY() {
-		return captureJSONSnapshot()
+		return captureJSONSnapshot(dryRunFlag)
 	}
 
-	snap, err := captureEnvironment()
+	snap, err := captureEnvironment(dryRunFlag)
 	if err != nil {
 		return fmt.Errorf("capture environment: %w", err)
 	}
@@ -239,9 +239,9 @@ func promptPushDetails(defaultName string) (string, string, string, error) {
 	return name, desc, visibility, nil
 }
 
-func captureJSONSnapshot() error {
+func captureJSONSnapshot(dryRun bool) error {
 	fmt.Fprintln(os.Stderr, "Capturing environment snapshot...")
-	snap, err := snapshot.Capture()
+	snap, err := snapshot.CaptureWithOptions(snapshot.CaptureOptions{DryRun: dryRun}, nil)
 	if err != nil {
 		return fmt.Errorf("capture snapshot: %w", err)
 	}
@@ -258,8 +258,8 @@ func captureJSONSnapshot() error {
 	return nil
 }
 
-func captureEnvironment() (*snapshot.Snapshot, error) {
-	snap, err := captureWithUI()
+func captureEnvironment(dryRun bool) (*snapshot.Snapshot, error) {
+	snap, err := captureWithUI(dryRun)
 	if err != nil {
 		return nil, fmt.Errorf("capture with ui: %w", err)
 	}
@@ -269,13 +269,13 @@ func captureEnvironment() (*snapshot.Snapshot, error) {
 	return snap, nil
 }
 
-// captureWithUI runs CaptureWithProgress with the ScanProgress renderer.
-func captureWithUI() (*snapshot.Snapshot, error) {
+// captureWithUI runs CaptureWithOptions with the ScanProgress renderer.
+func captureWithUI(dryRun bool) (*snapshot.Snapshot, error) {
 	fmt.Fprintln(os.Stderr)
 
-	progress := ui.NewScanProgress(9)
+	progress := ui.NewScanProgress(snapshot.CaptureStepCount())
 
-	snap, err := snapshot.CaptureWithProgress(func(step snapshot.ScanStep) {
+	snap, err := snapshot.CaptureWithOptions(snapshot.CaptureOptions{DryRun: dryRun}, func(step snapshot.ScanStep) {
 		progress.Update(step)
 	})
 
@@ -325,6 +325,17 @@ func showLocalSaveSummary(snap *snapshot.Snapshot, path string) {
 		snapBoldStyle.Render("Saved:"),
 		totalFormulae, totalCasks, totalTaps, totalNpm)
 
+	if len(snap.DetectedCasks) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d matched from /Applications\n",
+			snapBoldStyle.Render("Detected:"),
+			len(snap.DetectedCasks))
+	}
+	if len(snap.UnmanagedApps) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d apps not in Homebrew (manual checklist)\n",
+			snapBoldStyle.Render("Unmanaged:"),
+			len(snap.UnmanagedApps))
+	}
+
 	if snap.MatchedPreset != "" {
 		matchRate := int(snap.CatalogMatch.MatchRate * 100)
 		fmt.Fprintf(os.Stderr, "  %s Matches \"%s\" (%d%% similarity)\n",
@@ -355,6 +366,17 @@ func showSnapshotSummary(snap *snapshot.Snapshot) {
 	fmt.Fprintf(os.Stderr, "  %s %d formulae, %d casks, %d taps, %d npm packages\n",
 		snapBoldStyle.Render("Packages:"),
 		totalFormulae, totalCasks, totalTaps, totalNpm)
+
+	if len(snap.DetectedCasks) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d matched from /Applications\n",
+			snapBoldStyle.Render("Detected:"),
+			len(snap.DetectedCasks))
+	}
+	if len(snap.UnmanagedApps) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d apps not in Homebrew (manual checklist)\n",
+			snapBoldStyle.Render("Unmanaged:"),
+			len(snap.UnmanagedApps))
+	}
 
 	if snap.MatchedPreset != "" {
 		matchRate := int(snap.CatalogMatch.MatchRate * 100)
@@ -419,6 +441,23 @@ func showSnapshotPreview(snap *snapshot.Snapshot) {
 	fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("NPM Packages:"), len(snap.Packages.Npm))
 	printSnapshotList(snap.Packages.Npm, 10)
 
+	if len(snap.Packages.Bun) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Bun Packages:"), len(snap.Packages.Bun))
+		printSnapshotList(snap.Packages.Bun, 10)
+	}
+	if len(snap.Packages.Uv) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("UV Tools:"), len(snap.Packages.Uv))
+		printSnapshotList(snap.Packages.Uv, 10)
+	}
+	if len(snap.Packages.Cargo) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Cargo Crates:"), len(snap.Packages.Cargo))
+		printSnapshotList(snap.Packages.Cargo, 10)
+	}
+	if len(snap.Packages.Go) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Go Binaries:"), len(snap.Packages.Go))
+		printSnapshotList(snap.Packages.Go, 10)
+	}
+
 	setCount := 0
 	for _, pref := range snap.MacOSPrefs {
 		if !pref.Unset {
@@ -442,6 +481,28 @@ func showSnapshotPreview(snap *snapshot.Snapshot) {
 	fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Dev Tools:"), len(snap.DevTools))
 	for _, tool := range snap.DevTools {
 		fmt.Fprintf(os.Stderr, "    %s %s\n", tool.Name, tool.Version)
+	}
+
+	if len(snap.DetectedCasks) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Detected from /Applications:"), len(snap.DetectedCasks))
+		for _, dc := range snap.DetectedCasks {
+			if dc.Ambiguous {
+				fmt.Fprintf(os.Stderr, "    %s → candidates: %s (ambiguous, not auto-added)\n", dc.SourcePath, strings.Join(dc.Candidates, ", "))
+			} else {
+				fmt.Fprintf(os.Stderr, "    %s → %s\n", dc.SourcePath, dc.Token)
+			}
+		}
+	}
+
+	if len(snap.UnmanagedApps) > 0 {
+		fmt.Fprintf(os.Stderr, "  %s %d\n", snapBoldStyle.Render("Unmanaged Apps (manual checklist):"), len(snap.UnmanagedApps))
+		for _, app := range snap.UnmanagedApps {
+			if app.BundleID != "" {
+				fmt.Fprintf(os.Stderr, "    %s (%s)\n", app.Name, app.BundleID)
+			} else {
+				fmt.Fprintf(os.Stderr, "    %s\n", app.Name)
+			}
+		}
 	}
 }
 

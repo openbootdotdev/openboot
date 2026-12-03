@@ -161,3 +161,20 @@ func TestIsTapPackage(t *testing.T) {
 		})
 	}
 }
+
+func TestIsCaskPackage_AITools(t *testing.T) {
+	for _, cask := range []string{"codex", "codex-app", "claude-code", "cmux", "antigravity", "grok-bot"} {
+		assert.True(t, IsCaskPackage(cask), "expected %s to be recognized as a cask in embedded catalog", cask)
+	}
+}
+
+func TestLoadSnapshotAsRemoteConfig_PreservesUnmanagedApps(t *testing.T) {
+	raw := []byte(`{
+		"captured_at": "2026-12-03T00:00:00Z",
+		"packages": {"formulae": ["git"], "casks": ["codex-app"], "taps": [], "npm": []},
+		"unmanaged_apps": [{"name": "Internal Tool", "bundle_id": "com.example.internal"}]
+	}`)
+	rc, err := loadSnapshotAsRemoteConfig(raw)
+	assert.NoError(t, err)
+	assert.Equal(t, []UnmanagedApp{{Name: "Internal Tool", BundleID: "com.example.internal"}}, rc.UnmanagedApps)
+}

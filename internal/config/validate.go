@@ -22,6 +22,13 @@ var (
 	// dotfilesPathRe validates the path component: one or more segments of
 	// alphanumeric, dash, underscore, or dot characters separated by slashes.
 	dotfilesPathRe = regexp.MustCompile(`^/[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)*$`)
+
+	// ecoPkgNameRe validates bun/uv/cargo package names and rejects leading '-' flag injection.
+	ecoPkgNameRe = regexp.MustCompile(`^[a-zA-Z0-9@][a-zA-Z0-9@/_.+-]*$`)
+	// goPkgPathRe validates remote Go module paths (domain with '.' + path segments + optional @version).
+	goPkgPathRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*\.[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)+(@[a-zA-Z0-9._+-]+)?$`)
+	// checkBinRe validates a bare executable name for ScriptInstall.CheckBin (no path separators or shell chars).
+	checkBinRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]*$`)
 )
 
 // ValidateDotfilesURL checks that a dotfiles repo URL uses HTTPS, has a
@@ -73,6 +80,9 @@ func (rc *RemoteConfig) Validate() error {
 	if err := validateMacOSPrefs(rc); err != nil {
 		return fmt.Errorf("validate macos prefs: %w", err)
 	}
+	if err := validateScripts(rc); err != nil {
+		return fmt.Errorf("validate scripts: %w", err)
+	}
 	return validatePostInstall(rc)
 }
 
@@ -109,6 +119,56 @@ func validatePackageLists(rc *RemoteConfig) error {
 		}
 		if !tapNameRe.MatchString(t) {
 			return fmt.Errorf("invalid tap name: %q (expected format: owner/repo)", t)
+		}
+	}
+	if err := validateEcoList("bun", rc.Bun); err != nil {
+		return err
+	}
+	if err := validateEcoList("uv", rc.Uv); err != nil {
+		return err
+	}
+	if err := validateEcoList("cargo", rc.Cargo); err != nil {
+		return err
+	}
+	for _, g := range rc.Go {
+		if len(g.Name) > maxPackageNameLen {
+			return fmt.Errorf("go package name too long (%d chars, max %d): %q", len(g.Name), maxPackageNameLen, g.Name)
+		}
+		if strings.Contains(g.Name, "..") || !goPkgPathRe.MatchString(g.Name) {
+			return fmt.Errorf("invalid go package path: %q", g.Name)
+		}
+	}
+	return nil
+}
+
+func validateEcoList(kind string, entries PackageEntryList) error {
+	for _, e := range entries {
+		if len(e.Name) > maxPackageNameLen {
+			return fmt.Errorf("%s package name too long (%d chars, max %d): %q", kind, len(e.Name), maxPackageNameLen, e.Name)
+		}
+		if !ecoPkgNameRe.MatchString(e.Name) {
+			return fmt.Errorf("invalid %s package name: %q", kind, e.Name)
+		}
+	}
+	return nil
+}
+
+func validateScripts(rc *RemoteConfig) error {
+	for i, s := range rc.Scripts {
+		if strings.TrimSpace(s.Name) == "" || len(s.Name) > 100 || strings.ContainsRune(s.Name, 0) {
+			return fmt.Errorf("scripts[%d]: invalid name %q", i, s.Name)
+		}
+		if s.CheckBin != "" && (len(s.CheckBin) > 100 || !checkBinRe.MatchString(s.CheckBin)) {
+			return fmt.Errorf("scripts[%d]: invalid check_bin %q (must be a bare binary name)", i, s.CheckBin)
+		}
+		if strings.TrimSpace(s.Cmd) == "" {
+			return fmt.Errorf("scripts[%d]: command must not be empty", i)
+		}
+		if strings.ContainsRune(s.Cmd, 0) {
+			return fmt.Errorf("scripts[%d]: command must not contain NUL bytes", i)
+		}
+		if len(s.Cmd) > maxPostInstallCmdLen {
+			return fmt.Errorf("scripts[%d]: command too long (%d chars, max %d)", i, len(s.Cmd), maxPostInstallCmdLen)
 		}
 	}
 	return nil

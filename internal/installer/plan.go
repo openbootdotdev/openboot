@@ -29,6 +29,10 @@ type InstallPlan struct {
 	Formulae     []string
 	Casks        []string
 	Npm          []string
+	Bun          []string
+	Uv           []string
+	Cargo        []string
+	Go           []string
 	Taps         []string
 	SelectedPkgs map[string]bool // for showCompletion and screen-recording reminder
 	OnlinePkgs   []config.Package
@@ -44,8 +48,12 @@ type InstallPlan struct {
 	DockApps   []string
 	LoginItems []macos.LoginItem
 
-	// Post-install
+	// Post-install & custom scripts
+	Scripts     []config.ScriptInstall
 	PostInstall []string
+
+	// Unmanaged apps (informational checklist printed at completion)
+	UnmanagedApps []config.UnmanagedApp
 
 	// Remote config reference (kept for completion display)
 	RemoteConfig *config.RemoteConfig
@@ -83,6 +91,18 @@ func planFromRemoteConfig(opts *config.InstallOptions, st *config.InstallState, 
 	plan.Taps = rc.Taps
 	for _, n := range rc.Npm {
 		plan.Npm = append(plan.Npm, n.Name)
+	}
+	for _, b := range rc.Bun {
+		plan.Bun = append(plan.Bun, b.Name)
+	}
+	for _, u := range rc.Uv {
+		plan.Uv = append(plan.Uv, u.Name)
+	}
+	for _, c := range rc.Cargo {
+		plan.Cargo = append(plan.Cargo, c.Name)
+	}
+	for _, g := range rc.Go {
+		plan.Go = append(plan.Go, g.Name)
 	}
 
 	switch {
@@ -122,7 +142,9 @@ func planFromRemoteConfig(opts *config.InstallOptions, st *config.InstallState, 
 		})
 	}
 
+	plan.Scripts = rc.Scripts
 	plan.PostInstall = rc.PostInstall
+	plan.UnmanagedApps = rc.UnmanagedApps
 
 	plan.SelectedPkgs = make(map[string]bool)
 	for _, p := range rc.Packages {
@@ -401,7 +423,12 @@ func PlanFromSnapshot(opts *config.InstallOptions, st *config.InstallState) Inst
 		PackagesOnly:     opts.PackagesOnly,
 		AllowPostInstall: opts.AllowPostInstall,
 		Taps:             st.SnapshotTaps,
+		Bun:              st.SnapshotBun,
+		Uv:               st.SnapshotUv,
+		Cargo:            st.SnapshotCargo,
+		Go:               st.SnapshotGo,
 		SelectedPkgs:     st.SelectedPkgs,
+		UnmanagedApps:    st.SnapshotUnmanagedApps,
 	}
 
 	// Categorize selected packages into formulae, casks, and npm.

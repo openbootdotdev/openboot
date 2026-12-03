@@ -25,6 +25,8 @@ var dryRunExemptPaths = []string{
 // dryRunExemptFiles lists individual files exempt from the rule.
 var dryRunExemptFiles = []string{
 	"internal/installer/state.go",     // install state tracking
+	"internal/snapshot/apps.go",       // read-only: plutil parses /Applications Info.plist
+	"internal/snapshot/userbins.go",   // read-only: scans ~/.local/bin and ~/bin executables
 	"internal/snapshot/capture.go",    // read-only system probes (brew list, npm list, git config --get, etc.)
 	"internal/snapshot/dock.go",       // read-only: `defaults export | plutil` for Dock pinned apps
 	"internal/snapshot/loginitems.go", // read-only: osascript reads Login Items
