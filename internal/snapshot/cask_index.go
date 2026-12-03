@@ -85,6 +85,16 @@ func NewCaskIndex(entries []CaskIndexEntry) *CaskIndex {
 	return idx
 }
 
+// SetCaskIndexLoader replaces the Cask index loader used by CaptureApplications
+// and CaptureUserBins, returning a restore function for t.Cleanup. Test-only.
+func SetCaskIndexLoader(fn func(dryRun bool) (*CaskIndex, error)) (restore func()) {
+	prev := loadCaskIndexFn
+	loadCaskIndexFn = fn
+	return func() {
+		loadCaskIndexFn = prev
+	}
+}
+
 // LoadCaskIndex loads the compact Homebrew Cask index from disk cache when fresh,
 // or fetches and refreshes it from formulae.brew.sh/api/cask.json.
 // When dryRun is true, no cache files are written to disk.

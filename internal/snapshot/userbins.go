@@ -47,6 +47,13 @@ func CaptureUserBins(dryRun bool, managedBins map[string]bool) ([]DetectedCask, 
 	if err != nil || idx == nil {
 		return nil, nil
 	}
+	return captureUserBinsWithIndex(idx, managedBins)
+}
+
+func captureUserBinsWithIndex(idx *CaskIndex, managedBins map[string]bool) ([]DetectedCask, error) {
+	if idx == nil {
+		return nil, nil
+	}
 
 	home, _ := os.UserHomeDir()
 	skipPrefixes := []string{

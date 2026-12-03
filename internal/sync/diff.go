@@ -7,6 +7,7 @@ import (
 
 	"github.com/openbootdotdev/openboot/internal/config"
 	"github.com/openbootdotdev/openboot/internal/diff"
+	"github.com/openbootdotdev/openboot/internal/ecosystem"
 	"github.com/openbootdotdev/openboot/internal/snapshot"
 	"github.com/openbootdotdev/openboot/internal/system"
 )
@@ -184,7 +185,11 @@ func diffPackages(rc *config.RemoteConfig, d *SyncDiff) error {
 	}
 	if len(rc.Go) > 0 {
 		localGo, _ := snapshot.CaptureGo()
-		d.MissingGo, d.ExtraGo = diffLists(rc.Go.Names(), localGo)
+		remoteGo := make([]string, len(rc.Go))
+		for i, g := range rc.Go {
+			remoteGo[i] = ecosystem.NormalizePackage("go", g.Name)
+		}
+		d.MissingGo, d.ExtraGo = diffLists(remoteGo, localGo)
 	}
 	return nil
 }

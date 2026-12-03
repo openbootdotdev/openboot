@@ -145,7 +145,7 @@ func (m goManager) Uninstall(ctx context.Context, pkgs []string, dryRun bool) er
 	}
 	want := make(map[string]bool, len(pkgs))
 	for _, p := range pkgs {
-		want[p] = true
+		want[NormalizePackage("go", p)] = true
 	}
 	entries, err := os.ReadDir(binDir)
 	if err != nil {

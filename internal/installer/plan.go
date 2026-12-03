@@ -373,6 +373,10 @@ func PlanForRemoteSelection(opts *config.InstallOptions, rc *config.RemoteConfig
 	f.Packages = filterEntriesBySelection(rc.Packages, selected)
 	f.Casks = filterEntriesBySelection(rc.Casks, selected)
 	f.Npm = filterEntriesBySelection(rc.Npm, selected)
+	f.Bun = filterEntriesBySelection(rc.Bun, selected)
+	f.Uv = filterEntriesBySelection(rc.Uv, selected)
+	f.Cargo = filterEntriesBySelection(rc.Cargo, selected)
+	f.Go = filterEntriesBySelection(rc.Go, selected)
 
 	plan := InstallPlan{
 		Version:          opts.Version,

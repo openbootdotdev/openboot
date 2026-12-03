@@ -228,12 +228,13 @@ func applySingleEcosystem(ctx context.Context, mgr ecosystem.Manager, pkgs []str
 		}
 		actualSet := make(map[string]bool, len(actual))
 		for _, a := range actual {
-			actualSet[a] = true
+			actualSet[ecosystem.NormalizePackage(name, a)] = true
 		}
 		var filtered []string
 		skipped := 0
 		for _, pkg := range pkgs {
-			if actualSet[pkg] || state.isEcosystemInstalled(name, pkg) {
+			norm := ecosystem.NormalizePackage(name, pkg)
+			if actualSet[norm] || state.isEcosystemInstalled(name, norm) {
 				skipped++
 				continue
 			}
@@ -254,7 +255,7 @@ func applySingleEcosystem(ctx context.Context, mgr ecosystem.Manager, pkgs []str
 	installed, installErr := mgr.Install(ctx, pending, dryRun)
 	if !dryRun {
 		for _, pkg := range installed {
-			if err := state.markEcosystem(name, pkg); err != nil {
+			if err := state.markEcosystem(name, ecosystem.NormalizePackage(name, pkg)); err != nil {
 				r.Warn(fmt.Sprintf("Failed to track installed %s package %s: %v", name, pkg, err))
 			}
 		}

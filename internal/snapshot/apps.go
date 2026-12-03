@@ -42,16 +42,17 @@ func defaultAppScanDirs() []string {
 // and apps already managed by installed Homebrew Casks.
 // Matched apps are returned as DetectedCasks; unmatched apps as UnmanagedApps.
 func CaptureApplications(dryRun bool) ([]DetectedCask, []UnmanagedApp, map[string]string, error) {
+	idx, err := loadCaskIndexFn(dryRun)
+	if err != nil {
+		idx = nil
+	}
+	return captureApplicationsWithIndex(idx)
+}
+
+func captureApplicationsWithIndex(idx *CaskIndex) ([]DetectedCask, []UnmanagedApp, map[string]string, error) {
 	installedCaskApps, err := installedCaskAppsFn()
 	if err != nil {
 		installedCaskApps = map[string]string{}
-	}
-
-	idx, err := loadCaskIndexFn(dryRun)
-	if err != nil {
-		// Offline or transient failure: degrade gracefully so non-brew apps are
-		// still captured as UnmanagedApps instead of failing the snapshot.
-		idx = nil
 	}
 
 	var detected []DetectedCask

@@ -551,6 +551,18 @@ func remoteConfigFromSyncDiffAdditions(rc *config.RemoteConfig, diff *syncpkg.Sy
 	for _, n := range diff.MissingNpm {
 		pickSet[n] = true
 	}
+	for _, n := range diff.MissingBun {
+		pickSet[n] = true
+	}
+	for _, n := range diff.MissingUv {
+		pickSet[n] = true
+	}
+	for _, n := range diff.MissingCargo {
+		pickSet[n] = true
+	}
+	for _, n := range diff.MissingGo {
+		pickSet[n] = true
+	}
 	filtered, _ := ApplyPicks(rc, pickSet)
 	return filtered
 }
@@ -568,6 +580,10 @@ func filterSyncDiffByPicks(diff *syncpkg.SyncDiff, picks map[string]bool) *syncp
 	out.MissingFormulae = filterStrings(diff.MissingFormulae, picks)
 	out.MissingCasks = filterStrings(diff.MissingCasks, picks)
 	out.MissingNpm = filterStrings(diff.MissingNpm, picks)
+	out.MissingBun = filterStrings(diff.MissingBun, picks)
+	out.MissingUv = filterStrings(diff.MissingUv, picks)
+	out.MissingCargo = filterStrings(diff.MissingCargo, picks)
+	out.MissingGo = filterStrings(diff.MissingGo, picks)
 	return &out
 }
 

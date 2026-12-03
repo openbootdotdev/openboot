@@ -44,26 +44,28 @@ type ScanStep struct {
 // populated one at a time by CaptureWithProgress and then read by
 // assembleSnapshot — no type assertions needed.
 type CaptureResults struct {
-	Formulae      []string
-	Casks         []string
-	Taps          []string
-	Npm           []string
-	Bun           []string
-	Uv            []string
-	Cargo         []string
-	Go            []string
-	Prefs         []MacOSPref
-	DockApps      []string
-	LoginItems    []LoginItem
-	Git           *GitSnapshot
-	Dotfiles      *DotfilesSnapshot
-	DevTools      []DevTool
-	Shell         *ShellSnapshot
-	DetectedCasks []DetectedCask
-	UserBinCasks  []DetectedCask
-	UnmanagedApps []UnmanagedApp
-	DetectedDescs map[string]string
-	DryRun        bool
+	Formulae        []string
+	Casks           []string
+	Taps            []string
+	Npm             []string
+	Bun             []string
+	Uv              []string
+	Cargo           []string
+	Go              []string
+	Prefs           []MacOSPref
+	DockApps        []string
+	LoginItems      []LoginItem
+	Git             *GitSnapshot
+	Dotfiles        *DotfilesSnapshot
+	DevTools        []DevTool
+	Shell           *ShellSnapshot
+	DetectedCasks   []DetectedCask
+	UserBinCasks    []DetectedCask
+	UnmanagedApps   []UnmanagedApp
+	DetectedDescs   map[string]string
+	DryRun          bool
+	caskIndex       *CaskIndex
+	caskIndexLoaded bool
 }
 
 type captureStep struct {
@@ -159,14 +161,16 @@ var captureSteps = []captureStep{
 		return 0
 	}},
 	{"Applications", func(r *CaptureResults) error {
-		detected, unmanaged, descs, err := CaptureApplications(r.DryRun)
+		idx := r.getCaskIndex()
+		detected, unmanaged, descs, err := captureApplicationsWithIndex(idx)
 		r.DetectedCasks = detected
 		r.UnmanagedApps = unmanaged
 		r.DetectedDescs = descs
 		return err
 	}, func(r *CaptureResults) int { return len(r.DetectedCasks) + len(r.UnmanagedApps) }},
 	{"User Binaries", func(r *CaptureResults) error {
-		detected, err := CaptureUserBins(r.DryRun, buildManagedBinSet(r))
+		idx := r.getCaskIndex()
+		detected, err := captureUserBinsWithIndex(idx, buildManagedBinSet(r))
 		r.UserBinCasks = detected
 		return err
 	}, func(r *CaptureResults) int { return len(r.UserBinCasks) }},
@@ -354,13 +358,23 @@ func CaptureBun() ([]string, error) {
 	return parseBunList(output), nil
 }
 
+func (r *CaptureResults) getCaskIndex() *CaskIndex {
+	if !r.caskIndexLoaded {
+		r.caskIndexLoaded = true
+		if idx, err := loadCaskIndexFn(r.DryRun); err == nil {
+			r.caskIndex = idx
+		}
+	}
+	return r.caskIndex
+}
+
 func CaptureUv() ([]string, error) {
 	if !ecosystem.Uv().IsAvailable() {
 		return []string{}, nil
 	}
 	pkgs, err := ecosystem.Uv().List(context.Background())
 	if err != nil {
-		return []string{}, nil
+		return []string{}, fmt.Errorf("capture uv tools: %w", err)
 	}
 	return pkgs, nil
 }
@@ -371,7 +385,7 @@ func CaptureCargo() ([]string, error) {
 	}
 	pkgs, err := ecosystem.Cargo().List(context.Background())
 	if err != nil {
-		return []string{}, nil
+		return []string{}, fmt.Errorf("capture cargo crates: %w", err)
 	}
 	return pkgs, nil
 }
@@ -382,7 +396,7 @@ func CaptureGo() ([]string, error) {
 	}
 	pkgs, err := ecosystem.Go().List(context.Background())
 	if err != nil {
-		return []string{}, nil
+		return []string{}, fmt.Errorf("capture go binaries: %w", err)
 	}
 	return pkgs, nil
 }

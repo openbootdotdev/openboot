@@ -22,6 +22,18 @@ func All() []Manager {
 	return []Manager{Bun(), Uv(), Cargo(), Go()}
 }
 
+// NormalizePackage returns the canonical identity for comparing a requested
+// package entry against an installed package list. For Go packages, any
+// "@version" suffix (e.g. "@latest" or "@v1.61.5") is stripped because
+// `go version -m` reports the bare package path.
+func NormalizePackage(eco, pkg string) string {
+	if eco == "go" {
+		base, _, _ := strings.Cut(pkg, "@")
+		return base
+	}
+	return pkg
+}
+
 // ByName returns the Manager for name, or nil if unknown.
 func ByName(name string) Manager {
 	switch name {
