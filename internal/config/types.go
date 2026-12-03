@@ -28,16 +28,21 @@ type InstallOptions struct {
 // InstallState holds runtime values populated during installation.
 // Fields are written by installer steps and read by subsequent steps.
 type InstallState struct {
-	SelectedPkgs         map[string]bool    // set by the wizard or preset planner
-	OnlinePkgs           []Package          // fetched from packages API
-	SnapshotTaps         []string           // from snapshot capture
-	RemoteConfig         *RemoteConfig      // fetched from openboot.dev at startup
-	SnapshotGit          *SnapshotGitConfig // from snapshot capture
-	SnapshotMacOS        []RemoteMacOSPref  // from snapshot capture
-	SnapshotDotfiles     string             // from snapshot capture
-	SnapshotShellOhMyZsh bool               // from snapshot capture
-	SnapshotShellTheme   string             // from snapshot capture
-	SnapshotShellPlugins []string           // from snapshot capture
+	SelectedPkgs          map[string]bool    // set by the wizard or preset planner
+	OnlinePkgs            []Package          // fetched from packages API
+	SnapshotTaps          []string           // from snapshot capture
+	RemoteConfig          *RemoteConfig      // fetched from openboot.dev at startup
+	SnapshotGit           *SnapshotGitConfig // from snapshot capture
+	SnapshotMacOS         []RemoteMacOSPref  // from snapshot capture
+	SnapshotDotfiles      string             // from snapshot capture
+	SnapshotShellOhMyZsh  bool               // from snapshot capture
+	SnapshotShellTheme    string             // from snapshot capture
+	SnapshotShellPlugins  []string           // from snapshot capture
+	SnapshotBun           []string           // from snapshot capture
+	SnapshotUv            []string           // from snapshot capture
+	SnapshotCargo         []string           // from snapshot capture
+	SnapshotGo            []string           // from snapshot capture
+	SnapshotUnmanagedApps []UnmanagedApp     // from snapshot capture
 }
 
 // Config holds all configuration for a single openboot run.
@@ -133,21 +138,43 @@ type LoginItem struct {
 	Hidden bool   `json:"hidden,omitempty"`
 }
 
+// UnmanagedApp mirrors snapshot.UnmanagedApp for decoding RemoteConfig without
+// creating an import cycle with the snapshot package.
+type UnmanagedApp struct {
+	Name     string `json:"name"`
+	BundleID string `json:"bundle_id,omitempty"`
+}
+
+// ScriptInstall represents a declarative script fallback for tools unavailable
+// in Homebrew or supported ecosystems. CheckBin is checked via exec.LookPath
+// only (never executed by a shell).
+type ScriptInstall struct {
+	Name     string `json:"name"`
+	CheckBin string `json:"check_bin,omitempty"`
+	Cmd      string `json:"cmd"`
+}
+
 type RemoteConfig struct {
-	Username     string             `json:"username"`
-	Slug         string             `json:"slug"`
-	Name         string             `json:"name"`
-	Preset       string             `json:"preset"`
-	Packages     PackageEntryList   `json:"packages"`
-	Casks        PackageEntryList   `json:"casks"`
-	Taps         []string           `json:"taps"`
-	Npm          PackageEntryList   `json:"npm"`
-	DotfilesRepo string             `json:"dotfiles_repo"`
-	PostInstall  []string           `json:"post_install"`
-	Shell        *RemoteShellConfig `json:"shell"`
-	MacOSPrefs   []RemoteMacOSPref  `json:"macos_prefs"`
-	DockApps     []string           `json:"dock_apps,omitempty"`
-	LoginItems   []LoginItem        `json:"login_items,omitempty"`
+	Username      string             `json:"username"`
+	Slug          string             `json:"slug"`
+	Name          string             `json:"name"`
+	Preset        string             `json:"preset"`
+	Packages      PackageEntryList   `json:"packages"`
+	Casks         PackageEntryList   `json:"casks"`
+	Taps          []string           `json:"taps"`
+	Npm           PackageEntryList   `json:"npm"`
+	Bun           PackageEntryList   `json:"bun,omitempty"`
+	Uv            PackageEntryList   `json:"uv,omitempty"`
+	Cargo         PackageEntryList   `json:"cargo,omitempty"`
+	Go            PackageEntryList   `json:"go,omitempty"`
+	Scripts       []ScriptInstall    `json:"scripts,omitempty"`
+	DotfilesRepo  string             `json:"dotfiles_repo"`
+	PostInstall   []string           `json:"post_install"`
+	Shell         *RemoteShellConfig `json:"shell"`
+	MacOSPrefs    []RemoteMacOSPref  `json:"macos_prefs"`
+	DockApps      []string           `json:"dock_apps,omitempty"`
+	LoginItems    []LoginItem        `json:"login_items,omitempty"`
+	UnmanagedApps []UnmanagedApp     `json:"unmanaged_apps,omitempty"`
 }
 
 type RemoteShellConfig struct {

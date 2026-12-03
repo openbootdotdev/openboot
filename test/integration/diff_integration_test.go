@@ -15,6 +15,7 @@ func TestIntegration_Diff_SystemVsItself(t *testing.T) {
 	// calls git status/log on any local dotfiles repo and would mark the
 	// result as Dirty/Unpushed based on the dev's unrelated local state.
 	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(snapshot.SetCaskIndexLoader(func(bool) (*snapshot.CaskIndex, error) { return nil, nil }))
 
 	// Given: we capture the current system state
 	snap, err := snapshot.Capture()
@@ -33,6 +34,7 @@ func TestIntegration_Diff_SystemVsItself(t *testing.T) {
 
 func TestIntegration_Diff_SystemVsEmptySnapshot(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(snapshot.SetCaskIndexLoader(func(bool) (*snapshot.CaskIndex, error) { return nil, nil }))
 
 	// Given: we capture the current system state and an empty reference
 	snap, err := snapshot.Capture()
@@ -56,6 +58,7 @@ func TestIntegration_Diff_SystemVsEmptySnapshot(t *testing.T) {
 
 func TestIntegration_Diff_SystemVsSubset(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(snapshot.SetCaskIndexLoader(func(bool) (*snapshot.CaskIndex, error) { return nil, nil }))
 
 	// Given: we capture the current system state
 	snap, err := snapshot.Capture()

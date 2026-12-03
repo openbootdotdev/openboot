@@ -7,6 +7,7 @@ import (
 
 	"github.com/openbootdotdev/openboot/internal/config"
 	"github.com/openbootdotdev/openboot/internal/diff"
+	"github.com/openbootdotdev/openboot/internal/ecosystem"
 	"github.com/openbootdotdev/openboot/internal/snapshot"
 	"github.com/openbootdotdev/openboot/internal/system"
 )
@@ -17,10 +18,18 @@ type SyncDiff struct {
 	MissingFormulae []string
 	MissingCasks    []string
 	MissingNpm      []string
+	MissingBun      []string
+	MissingUv       []string
+	MissingCargo    []string
+	MissingGo       []string
 	MissingTaps     []string
 	ExtraFormulae   []string
 	ExtraCasks      []string
 	ExtraNpm        []string
+	ExtraBun        []string
+	ExtraUv         []string
+	ExtraCargo      []string
+	ExtraGo         []string
 	ExtraTaps       []string
 
 	// Dotfiles
@@ -62,10 +71,18 @@ func (d *SyncDiff) HasChanges() bool {
 	return len(d.MissingFormulae) > 0 ||
 		len(d.MissingCasks) > 0 ||
 		len(d.MissingNpm) > 0 ||
+		len(d.MissingBun) > 0 ||
+		len(d.MissingUv) > 0 ||
+		len(d.MissingCargo) > 0 ||
+		len(d.MissingGo) > 0 ||
 		len(d.MissingTaps) > 0 ||
 		len(d.ExtraFormulae) > 0 ||
 		len(d.ExtraCasks) > 0 ||
 		len(d.ExtraNpm) > 0 ||
+		len(d.ExtraBun) > 0 ||
+		len(d.ExtraUv) > 0 ||
+		len(d.ExtraCargo) > 0 ||
+		len(d.ExtraGo) > 0 ||
 		len(d.ExtraTaps) > 0 ||
 		d.DotfilesChanged ||
 		len(d.MacOSChanged) > 0 ||
@@ -74,12 +91,16 @@ func (d *SyncDiff) HasChanges() bool {
 
 // TotalMissing returns the count of items in remote but not on the local system.
 func (d *SyncDiff) TotalMissing() int {
-	return len(d.MissingFormulae) + len(d.MissingCasks) + len(d.MissingNpm) + len(d.MissingTaps)
+	return len(d.MissingFormulae) + len(d.MissingCasks) + len(d.MissingNpm) +
+		len(d.MissingBun) + len(d.MissingUv) + len(d.MissingCargo) + len(d.MissingGo) +
+		len(d.MissingTaps)
 }
 
 // TotalExtra returns the count of items on the local system but not in remote.
 func (d *SyncDiff) TotalExtra() int {
-	return len(d.ExtraFormulae) + len(d.ExtraCasks) + len(d.ExtraNpm) + len(d.ExtraTaps)
+	return len(d.ExtraFormulae) + len(d.ExtraCasks) + len(d.ExtraNpm) +
+		len(d.ExtraBun) + len(d.ExtraUv) + len(d.ExtraCargo) + len(d.ExtraGo) +
+		len(d.ExtraTaps)
 }
 
 // TotalChanged returns the count of values that differ (theme, dotfiles, macOS prefs, shell).
@@ -149,6 +170,27 @@ func diffPackages(rc *config.RemoteConfig, d *SyncDiff) error {
 	d.MissingCasks, d.ExtraCasks = diffLists(rc.Casks.Names(), localCasks)
 	d.MissingTaps, d.ExtraTaps = diffLists(rc.Taps, localTaps)
 	d.MissingNpm, d.ExtraNpm = diffLists(rc.Npm.Names(), localNpm)
+
+	if len(rc.Bun) > 0 {
+		localBun, _ := snapshot.CaptureBun()
+		d.MissingBun, d.ExtraBun = diffLists(rc.Bun.Names(), localBun)
+	}
+	if len(rc.Uv) > 0 {
+		localUv, _ := snapshot.CaptureUv()
+		d.MissingUv, d.ExtraUv = diffLists(rc.Uv.Names(), localUv)
+	}
+	if len(rc.Cargo) > 0 {
+		localCargo, _ := snapshot.CaptureCargo()
+		d.MissingCargo, d.ExtraCargo = diffLists(rc.Cargo.Names(), localCargo)
+	}
+	if len(rc.Go) > 0 {
+		localGo, _ := snapshot.CaptureGo()
+		remoteGo := make([]string, len(rc.Go))
+		for i, g := range rc.Go {
+			remoteGo[i] = ecosystem.NormalizePackage("go", g.Name)
+		}
+		d.MissingGo, d.ExtraGo = diffLists(remoteGo, localGo)
+	}
 	return nil
 }
 

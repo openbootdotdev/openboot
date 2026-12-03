@@ -306,3 +306,25 @@ categories:
       - name: npm-check-updates
         desc: Update package.json deps
         npm: true
+
+  - name: AI Tools
+    icon: "🤖"
+    packages:
+      - name: codex
+        desc: OpenAI Codex CLI
+        cask: true
+      - name: codex-app
+        desc: OpenAI Codex desktop app
+        cask: true
+      - name: claude-code
+        desc: Anthropic Claude Code CLI
+        cask: true
+      - name: cmux
+        desc: Ghostty-based terminal for AI coding agents
+        cask: true
+      - name: antigravity
+        desc: Google Antigravity
+        cask: true
+      - name: grok-bot
+        desc: xAI Grok Bot
+        cask: true

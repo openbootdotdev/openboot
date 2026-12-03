@@ -190,9 +190,11 @@ func plannedSteps(plan InstallPlan) []applyStep {
 		{"Git identity", sys && !plan.SkipGit, noCtx(applyGitConfig)},
 		{"Packages", len(plan.Formulae)+len(plan.Casks)+len(plan.Taps) > 0, applyPackages},
 		{"npm globals", len(plan.Npm) > 0, applyNpm},
+		{"Ecosystem packages", len(plan.Bun)+len(plan.Uv)+len(plan.Cargo)+len(plan.Go) > 0, applyEcosystems},
 		{"Shell", sys && plan.InstallOhMyZsh, noCtx(applyShell)},
 		{"Dotfiles", sys && plan.DotfilesURL != "", noCtx(applyDotfiles)},
 		{"macOS preferences", sys && (len(plan.MacOSPrefs) > 0 || plan.DockApps != nil || plan.LoginItems != nil), noCtx(applyMacOSPrefs)},
+		{"Custom scripts", sys && len(plan.Scripts) > 0, noCtx(applyScripts)},
 		{"Post-install script", sys && len(plan.PostInstall) > 0, noCtx(applyPostInstall)},
 	}
 	out := make([]applyStep, 0, len(all))
@@ -252,6 +254,7 @@ func showCompletionFromPlan(plan InstallPlan, r Reporter, errCount int, results 
 	ui.Println()
 
 	showScreenRecordingReminderFromPlan(plan)
+	showUnmanagedAppsChecklist(plan.UnmanagedApps, r)
 
 	r.Info("Next steps:")
 	r.Info("  - Restart your terminal to apply changes")
@@ -281,10 +284,31 @@ func showDryRunCompletionFromPlan(plan InstallPlan, r Reporter, errCount int) {
 	if len(plan.Npm) > 0 {
 		r.Info(fmt.Sprintf("  - %d npm global packages", len(plan.Npm)))
 	}
+	if ecoCount := len(plan.Bun) + len(plan.Uv) + len(plan.Cargo) + len(plan.Go); ecoCount > 0 {
+		r.Info(fmt.Sprintf("  - %d ecosystem packages (bun: %d, uv: %d, cargo: %d, go: %d)",
+			ecoCount, len(plan.Bun), len(plan.Uv), len(plan.Cargo), len(plan.Go)))
+	}
 	ui.Println()
+
+	showUnmanagedAppsChecklist(plan.UnmanagedApps, r)
 
 	r.Info("Next steps:")
 	r.Info("  - Run the same command without --dry-run to apply these changes")
+	ui.Println()
+}
+
+func showUnmanagedAppsChecklist(apps []config.UnmanagedApp, r Reporter) {
+	if len(apps) == 0 {
+		return
+	}
+	r.Info("Apps not in Homebrew (install manually):")
+	for _, app := range apps {
+		if app.BundleID != "" {
+			r.Info(fmt.Sprintf("  - %s (%s)", app.Name, app.BundleID))
+		} else {
+			r.Info(fmt.Sprintf("  - %s", app.Name))
+		}
+	}
 	ui.Println()
 }
 

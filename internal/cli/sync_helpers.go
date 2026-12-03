@@ -39,13 +39,18 @@ func updateSyncedAt(source *syncpkg.SyncSource, override string, rc *config.Remo
 // deliberately not shown — install is additive and does not care about them.
 func printInstallDiff(d *syncpkg.SyncDiff) {
 	hasPkgAdditions := len(d.MissingFormulae) > 0 || len(d.MissingCasks) > 0 ||
-		len(d.MissingNpm) > 0 || len(d.MissingTaps) > 0
+		len(d.MissingNpm) > 0 || len(d.MissingBun) > 0 || len(d.MissingUv) > 0 ||
+		len(d.MissingCargo) > 0 || len(d.MissingGo) > 0 || len(d.MissingTaps) > 0
 
 	if hasPkgAdditions {
 		ui.Printf("  %s\n", ui.Green("Packages to install"))
 		printMissing("Formulae", d.MissingFormulae)
 		printMissing("Casks", d.MissingCasks)
 		printMissing("NPM", d.MissingNpm)
+		printMissing("Bun", d.MissingBun)
+		printMissing("UV", d.MissingUv)
+		printMissing("Cargo", d.MissingCargo)
+		printMissing("Go", d.MissingGo)
 		printMissing("Taps", d.MissingTaps)
 		ui.Println()
 	}
@@ -109,6 +114,10 @@ func buildInstallPlan(d *syncpkg.SyncDiff, rc *config.RemoteConfig) *syncpkg.Syn
 		InstallFormulae: d.MissingFormulae,
 		InstallCasks:    d.MissingCasks,
 		InstallNpm:      d.MissingNpm,
+		InstallBun:      d.MissingBun,
+		InstallUv:       d.MissingUv,
+		InstallCargo:    d.MissingCargo,
+		InstallGo:       d.MissingGo,
 		InstallTaps:     d.MissingTaps,
 	}
 

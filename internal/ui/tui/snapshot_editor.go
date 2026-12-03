@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -96,9 +97,24 @@ func NewSnapshotEditor(snap *snapshot.Snapshot) SnapshotEditorModel {
 	}
 	tabs[0] = editorTab{name: "Formulae", icon: "🍺", items: formulaeItems, itemType: editorItemFormula}
 
+	detectedSource := make(map[string]string, len(snap.DetectedCasks))
+	for _, dc := range snap.DetectedCasks {
+		if !dc.Ambiguous && dc.Token != "" && dc.SourcePath != "" {
+			detectedSource[dc.Token] = filepath.Base(dc.SourcePath)
+		}
+	}
+
 	caskItems := make([]editorItem, len(snap.Packages.Casks))
 	for i, pkg := range snap.Packages.Casks {
-		caskItems[i] = editorItem{name: pkg, description: descMap[pkg], selected: true, itemType: editorItemCask}
+		desc := descMap[pkg]
+		if src, ok := detectedSource[pkg]; ok {
+			if desc != "" {
+				desc = fmt.Sprintf("%s (from %s)", desc, src)
+			} else {
+				desc = fmt.Sprintf("from %s", src)
+			}
+		}
+		caskItems[i] = editorItem{name: pkg, description: desc, selected: true, itemType: editorItemCask}
 	}
 	tabs[1] = editorTab{name: "Casks", icon: "📦", items: caskItems, itemType: editorItemCask}
 
@@ -841,15 +857,24 @@ func RunSnapshotEditor(snap *snapshot.Snapshot) (*snapshot.Snapshot, bool, error
 
 func buildEditedSnapshot(original *snapshot.Snapshot, m *SnapshotEditorModel) *snapshot.Snapshot {
 	edited := &snapshot.Snapshot{
-		Version:       original.Version,
-		CapturedAt:    original.CapturedAt,
-		Hostname:      original.Hostname,
+		Version:    original.Version,
+		CapturedAt: original.CapturedAt,
+		Hostname:   original.Hostname,
+		Packages: snapshot.PackageSnapshot{
+			Bun:   original.Packages.Bun,
+			Uv:    original.Packages.Uv,
+			Cargo: original.Packages.Cargo,
+			Go:    original.Packages.Go,
+		},
 		Shell:         original.Shell,
 		Git:           original.Git,
 		Dotfiles:      original.Dotfiles,
 		DevTools:      original.DevTools,
 		MatchedPreset: original.MatchedPreset,
 		CatalogMatch:  original.CatalogMatch,
+		DockApps:      original.DockApps,
+		LoginItems:    original.LoginItems,
+		UnmanagedApps: original.UnmanagedApps,
 		Health:        original.Health,
 	}
 
@@ -886,6 +911,18 @@ func buildEditedSnapshot(original *snapshot.Snapshot, m *SnapshotEditorModel) *s
 						})
 					}
 				}
+			}
+		}
+	}
+
+	if len(original.DetectedCasks) > 0 {
+		selectedCasks := make(map[string]bool, len(edited.Packages.Casks))
+		for _, c := range edited.Packages.Casks {
+			selectedCasks[c] = true
+		}
+		for _, dc := range original.DetectedCasks {
+			if dc.Ambiguous || selectedCasks[dc.Token] {
+				edited.DetectedCasks = append(edited.DetectedCasks, dc)
 			}
 		}
 	}

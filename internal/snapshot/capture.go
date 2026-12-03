@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,15 +10,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openbootdotdev/openboot/internal/ecosystem"
 	"github.com/openbootdotdev/openboot/internal/macos"
 	"github.com/openbootdotdev/openboot/internal/system"
 )
+
+// CaptureOptions controls optional behavior during environment capture.
+type CaptureOptions struct {
+	DryRun bool
+}
+
+// CaptureStepCount returns the number of capture steps executed by CaptureWithOptions.
+func CaptureStepCount() int {
+	return len(captureSteps)
+}
 
 // Capture collects a best-effort snapshot of the current environment.
 // Individual step failures are recorded in Snapshot.Health rather than
 // aborting the whole capture.
 func Capture() (*Snapshot, error) {
-	return CaptureWithProgress(nil)
+	return CaptureWithOptions(CaptureOptions{}, nil)
 }
 
 type ScanStep struct {
@@ -32,18 +44,28 @@ type ScanStep struct {
 // populated one at a time by CaptureWithProgress and then read by
 // assembleSnapshot — no type assertions needed.
 type CaptureResults struct {
-	Formulae   []string
-	Casks      []string
-	Taps       []string
-	Npm        []string
-	Bun        []string
-	Prefs      []MacOSPref
-	DockApps   []string
-	LoginItems []LoginItem
-	Git        *GitSnapshot
-	Dotfiles   *DotfilesSnapshot
-	DevTools   []DevTool
-	Shell      *ShellSnapshot
+	Formulae        []string
+	Casks           []string
+	Taps            []string
+	Npm             []string
+	Bun             []string
+	Uv              []string
+	Cargo           []string
+	Go              []string
+	Prefs           []MacOSPref
+	DockApps        []string
+	LoginItems      []LoginItem
+	Git             *GitSnapshot
+	Dotfiles        *DotfilesSnapshot
+	DevTools        []DevTool
+	Shell           *ShellSnapshot
+	DetectedCasks   []DetectedCask
+	UserBinCasks    []DetectedCask
+	UnmanagedApps   []UnmanagedApp
+	DetectedDescs   map[string]string
+	DryRun          bool
+	caskIndex       *CaskIndex
+	caskIndexLoaded bool
 }
 
 type captureStep struct {
@@ -78,6 +100,21 @@ var captureSteps = []captureStep{
 		r.Bun = v
 		return err
 	}, func(r *CaptureResults) int { return len(r.Bun) }},
+	{"UV Tools", func(r *CaptureResults) error {
+		v, err := CaptureUv()
+		r.Uv = v
+		return err
+	}, func(r *CaptureResults) int { return len(r.Uv) }},
+	{"Cargo Crates", func(r *CaptureResults) error {
+		v, err := CaptureCargo()
+		r.Cargo = v
+		return err
+	}, func(r *CaptureResults) int { return len(r.Cargo) }},
+	{"Go Binaries", func(r *CaptureResults) error {
+		v, err := CaptureGo()
+		r.Go = v
+		return err
+	}, func(r *CaptureResults) int { return len(r.Go) }},
 	{"macOS Preferences", func(r *CaptureResults) error {
 		v, err := CaptureMacOSPrefs()
 		r.Prefs = v
@@ -123,9 +160,23 @@ var captureSteps = []captureStep{
 		}
 		return 0
 	}},
+	{"Applications", func(r *CaptureResults) error {
+		idx := r.getCaskIndex()
+		detected, unmanaged, descs, err := captureApplicationsWithIndex(idx)
+		r.DetectedCasks = detected
+		r.UnmanagedApps = unmanaged
+		r.DetectedDescs = descs
+		return err
+	}, func(r *CaptureResults) int { return len(r.DetectedCasks) + len(r.UnmanagedApps) }},
+	{"User Binaries", func(r *CaptureResults) error {
+		idx := r.getCaskIndex()
+		detected, err := captureUserBinsWithIndex(idx, buildManagedBinSet(r))
+		r.UserBinCasks = detected
+		return err
+	}, func(r *CaptureResults) int { return len(r.UserBinCasks) }},
 }
 
-func assembleSnapshot(r *CaptureResults, failedSteps []string, hostname string) *Snapshot {
+func initCaptureDefaults(r *CaptureResults) {
 	if r.Formulae == nil {
 		r.Formulae = []string{}
 	}
@@ -162,21 +213,58 @@ func assembleSnapshot(r *CaptureResults, failedSteps []string, hostname string) 
 	if r.Shell == nil {
 		r.Shell = &ShellSnapshot{}
 	}
+}
+
+func mergeDetectedCasks(casks []string, detected []DetectedCask) []string {
+	caskSet := make(map[string]bool, len(casks))
+	for _, c := range casks {
+		caskSet[c] = true
+	}
+	for _, dc := range detected {
+		if !dc.Ambiguous && dc.SourceKind == "app" && dc.Token != "" && !caskSet[dc.Token] {
+			casks = append(casks, dc.Token)
+			caskSet[dc.Token] = true
+		}
+	}
+	return casks
+}
+
+func assembleSnapshot(r *CaptureResults, failedSteps []string, hostname string) *Snapshot {
+	initCaptureDefaults(r)
+	r.Casks = mergeDetectedCasks(r.Casks, r.DetectedCasks)
+
+	var descs map[string]string
+	if len(r.DetectedDescs) > 0 {
+		descs = make(map[string]string, len(r.DetectedDescs))
+		for k, v := range r.DetectedDescs {
+			descs[k] = v
+		}
+	}
+
+	allDetected := make([]DetectedCask, 0, len(r.DetectedCasks)+len(r.UserBinCasks))
+	allDetected = append(allDetected, r.DetectedCasks...)
+	allDetected = append(allDetected, r.UserBinCasks...)
 
 	return &Snapshot{
 		Version:    1,
 		CapturedAt: time.Now(),
 		Hostname:   hostname,
 		Packages: PackageSnapshot{
-			Formulae: r.Formulae,
-			Casks:    r.Casks,
-			Taps:     r.Taps,
-			Npm:      r.Npm,
-			Bun:      r.Bun,
+			Formulae:     r.Formulae,
+			Casks:        r.Casks,
+			Taps:         r.Taps,
+			Npm:          r.Npm,
+			Bun:          r.Bun,
+			Uv:           r.Uv,
+			Cargo:        r.Cargo,
+			Go:           r.Go,
+			Descriptions: descs,
 		},
 		MacOSPrefs:    r.Prefs,
 		DockApps:      r.DockApps,
 		LoginItems:    r.LoginItems,
+		UnmanagedApps: r.UnmanagedApps,
+		DetectedCasks: allDetected,
 		Shell:         *r.Shell,
 		Git:           *r.Git,
 		Dotfiles:      *r.Dotfiles,
@@ -195,12 +283,16 @@ func assembleSnapshot(r *CaptureResults, failedSteps []string, hostname string) 
 }
 
 func CaptureWithProgress(callback func(step ScanStep)) (*Snapshot, error) {
+	return CaptureWithOptions(CaptureOptions{}, callback)
+}
+
+func CaptureWithOptions(opts CaptureOptions, callback func(step ScanStep)) (*Snapshot, error) {
 	hostname, err := os.Hostname()
 	if err != nil {
 		hostname = "unknown"
 	}
 
-	results := &CaptureResults{}
+	results := &CaptureResults{DryRun: opts.DryRun}
 	var failedSteps []string
 	for i, step := range captureSteps {
 		if callback != nil {
@@ -264,6 +356,49 @@ func CaptureBun() ([]string, error) {
 	}
 
 	return parseBunList(output), nil
+}
+
+func (r *CaptureResults) getCaskIndex() *CaskIndex {
+	if !r.caskIndexLoaded {
+		r.caskIndexLoaded = true
+		if idx, err := loadCaskIndexFn(r.DryRun); err == nil {
+			r.caskIndex = idx
+		}
+	}
+	return r.caskIndex
+}
+
+func CaptureUv() ([]string, error) {
+	if !ecosystem.Uv().IsAvailable() {
+		return []string{}, nil
+	}
+	pkgs, err := ecosystem.Uv().List(context.Background())
+	if err != nil {
+		return []string{}, fmt.Errorf("capture uv tools: %w", err)
+	}
+	return pkgs, nil
+}
+
+func CaptureCargo() ([]string, error) {
+	if !ecosystem.Cargo().IsAvailable() {
+		return []string{}, nil
+	}
+	pkgs, err := ecosystem.Cargo().List(context.Background())
+	if err != nil {
+		return []string{}, fmt.Errorf("capture cargo crates: %w", err)
+	}
+	return pkgs, nil
+}
+
+func CaptureGo() ([]string, error) {
+	if !ecosystem.Go().IsAvailable() {
+		return []string{}, nil
+	}
+	pkgs, err := ecosystem.Go().List(context.Background())
+	if err != nil {
+		return []string{}, fmt.Errorf("capture go binaries: %w", err)
+	}
+	return pkgs, nil
 }
 
 func CaptureNpm() ([]string, error) {

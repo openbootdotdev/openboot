@@ -36,16 +36,16 @@ func ApplyPicks(rc *config.RemoteConfig, picks map[string]bool) (filtered *confi
 	cp.Packages = filterEntries(rc.Packages, picks)
 	cp.Casks = filterEntries(rc.Casks, picks)
 	cp.Npm = filterEntries(rc.Npm, picks)
+	cp.Bun = filterEntries(rc.Bun, picks)
+	cp.Uv = filterEntries(rc.Uv, picks)
+	cp.Cargo = filterEntries(rc.Cargo, picks)
+	cp.Go = filterEntries(rc.Go, picks)
 
 	matched := map[string]bool{}
-	for _, e := range cp.Packages {
-		matched[e.Name] = true
-	}
-	for _, e := range cp.Casks {
-		matched[e.Name] = true
-	}
-	for _, e := range cp.Npm {
-		matched[e.Name] = true
+	for _, list := range []config.PackageEntryList{cp.Packages, cp.Casks, cp.Npm, cp.Bun, cp.Uv, cp.Cargo, cp.Go} {
+		for _, e := range list {
+			matched[e.Name] = true
+		}
 	}
 
 	for name := range picks {

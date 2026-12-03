@@ -160,13 +160,18 @@ type snapshotFile struct {
 		Casks    PackageEntryList `json:"casks"`
 		Taps     []string         `json:"taps"`
 		Npm      PackageEntryList `json:"npm"`
+		Bun      PackageEntryList `json:"bun,omitempty"`
+		Uv       PackageEntryList `json:"uv,omitempty"`
+		Cargo    PackageEntryList `json:"cargo,omitempty"`
+		Go       PackageEntryList `json:"go,omitempty"`
 	} `json:"packages"`
 	Shell struct {
 		OhMyZsh bool     `json:"oh_my_zsh"`
 		Theme   string   `json:"theme"`
 		Plugins []string `json:"plugins"`
 	} `json:"shell"`
-	MacOSPrefs []RemoteMacOSPref `json:"macos_prefs"`
+	MacOSPrefs    []RemoteMacOSPref `json:"macos_prefs"`
+	UnmanagedApps []UnmanagedApp    `json:"unmanaged_apps,omitempty"`
 }
 
 func loadSnapshotAsRemoteConfig(data []byte) (*RemoteConfig, error) {
@@ -176,11 +181,16 @@ func loadSnapshotAsRemoteConfig(data []byte) (*RemoteConfig, error) {
 	}
 
 	rc := &RemoteConfig{
-		Packages:   snap.Packages.Formulae,
-		Casks:      snap.Packages.Casks,
-		Taps:       snap.Packages.Taps,
-		Npm:        snap.Packages.Npm,
-		MacOSPrefs: snap.MacOSPrefs,
+		Packages:      snap.Packages.Formulae,
+		Casks:         snap.Packages.Casks,
+		Taps:          snap.Packages.Taps,
+		Npm:           snap.Packages.Npm,
+		Bun:           snap.Packages.Bun,
+		Uv:            snap.Packages.Uv,
+		Cargo:         snap.Packages.Cargo,
+		Go:            snap.Packages.Go,
+		MacOSPrefs:    snap.MacOSPrefs,
+		UnmanagedApps: snap.UnmanagedApps,
 	}
 	if snap.Shell.OhMyZsh {
 		rc.Shell = &RemoteShellConfig{
@@ -298,42 +308,12 @@ func UnmarshalRemoteConfigFlexible(data []byte) (*RemoteConfig, error) {
 		return nil, fmt.Errorf("packages must be a string array or typed object array: %w", err)
 	}
 
-	var formulae, casks, npm PackageEntryList
-	var taps []string
-	for _, p := range typed {
-		entry := PackageEntry{Name: p.Name, Desc: p.Desc}
-		switch p.Type {
-		case "cask":
-			casks = append(casks, entry)
-		case "tap":
-			taps = append(taps, p.Name)
-		case "npm":
-			npm = append(npm, entry)
-		default:
-			formulae = append(formulae, entry)
-		}
-	}
-
 	// Replace packages with typed arrays and re-unmarshal.
 	converted := make(map[string]json.RawMessage, len(raw))
 	for k, v := range raw {
 		converted[k] = v
 	}
-	marshalInto := func(key string, items interface{}) {
-		if data, err := json.Marshal(items); err == nil {
-			converted[key] = data
-		}
-	}
-	marshalInto("packages", formulae)
-	if len(casks) > 0 {
-		marshalInto("casks", casks)
-	}
-	if len(taps) > 0 {
-		marshalInto("taps", taps)
-	}
-	if len(npm) > 0 {
-		marshalInto("npm", npm)
-	}
+	populateTypedPackages(converted, typed)
 
 	normalised, err := json.Marshal(converted)
 	if err != nil {
@@ -347,6 +327,57 @@ func UnmarshalRemoteConfigFlexible(data []byte) (*RemoteConfig, error) {
 	normalizeRemoteConfig(&result)
 	backfillMacOSPrefsFromSnapshot(&result, data)
 	return &result, nil
+}
+
+func populateTypedPackages(converted map[string]json.RawMessage, typed []typedPackage) {
+	var formulae, casks, npm, bun, uv, cargo, goPkgs PackageEntryList
+	var taps []string
+	for _, p := range typed {
+		entry := PackageEntry{Name: p.Name, Desc: p.Desc}
+		switch p.Type {
+		case "cask":
+			casks = append(casks, entry)
+		case "tap":
+			taps = append(taps, p.Name)
+		case "npm":
+			npm = append(npm, entry)
+		case "bun":
+			bun = append(bun, entry)
+		case "uv":
+			uv = append(uv, entry)
+		case "cargo":
+			cargo = append(cargo, entry)
+		case "go":
+			goPkgs = append(goPkgs, entry)
+		default:
+			formulae = append(formulae, entry)
+		}
+	}
+
+	marshalInto := func(key string, items interface{}) {
+		if b, err := json.Marshal(items); err == nil {
+			converted[key] = b
+		}
+	}
+	marshalInto("packages", formulae)
+	for _, pair := range []struct {
+		key   string
+		items PackageEntryList
+	}{
+		{"casks", casks},
+		{"npm", npm},
+		{"bun", bun},
+		{"uv", uv},
+		{"cargo", cargo},
+		{"go", goPkgs},
+	} {
+		if len(pair.items) > 0 {
+			marshalInto(pair.key, pair.items)
+		}
+	}
+	if len(taps) > 0 {
+		marshalInto("taps", taps)
+	}
 }
 
 func normalizeRemoteConfig(rc *RemoteConfig) {
