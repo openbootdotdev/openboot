@@ -1,7 +1,7 @@
-# OpenBoot Demo (~18s)
+# OpenBoot Demo (~21s)
 #
 # Prerequisites:
-#   go build -ldflags "-X github.com/openbootdotdev/openboot/internal/cli.version=0.44.0" \
+#   go build -ldflags "-X github.com/openbootdotdev/openboot/internal/cli.version=1.1.0" \
 #     -o /tmp/openboot-demo ./cmd/openboot
 #   cp scripts/demo-wrapper.sh /tmp/openboot-demo-wrapper.sh
 #   chmod +x /tmp/openboot-demo-wrapper.sh
@@ -12,9 +12,9 @@ Output demo.gif
 Output demo.webm
 
 Set Shell "bash"
-Set FontSize 22
-Set Width 1100
-Set Height 660
+Set FontSize 18
+Set Width 1280
+Set Height 720
 Set Padding 24
 Set Framerate 60
 Set Theme "Catppuccin Mocha"
@@ -33,50 +33,48 @@ Enter
 Show
 
 # [0s] curl command
-Sleep 300ms
-Type "curl -fsSL openboot.dev/install | bash"
-Sleep 600ms
+Sleep 250ms
+Type "curl -fsSL openboot.dev/install.sh | bash"
+Sleep 450ms
 Enter
 
-# [2s] Wait for download simulation + openboot header + git auto-detect
-Sleep 5.5s
+# Wait for installer intro + v5 wizard boot probes (probe, brew, scan, sync)
+Sleep 5.0s
 
-# [7s] Preset: select "developer"
+# Boot screen: select [2] Developer loadout
 Down
-Sleep 300ms
+Sleep 650ms
 Enter
-Sleep 1.5s
 
-# [9s] Package Selector — jump straight to search
-Sleep 800ms
+# Two-pane Select screen: absorb layout, browse categories on left sidebar
+Sleep 1.3s
+Left
+Sleep 350ms
+Down
+Sleep 450ms
+Down
+Sleep 550ms
+
+# Search for "cursor" and toggle it on (Enter while typing toggles & clears search)
 Type "/"
-Sleep 300ms
-Type@80ms "docker"
-Sleep 1.5s
+Sleep 250ms
+Type@75ms "cursor"
+Sleep 1.3s
+Enter
+Sleep 900ms
 
-# Toggle docker
+# Advance to Review / Confirm screen
+Enter
+
+# Confirm screen: review summary, toggle dotfiles off & back on, then confirm
+Sleep 1.3s
+Down
+Sleep 350ms
 Space
-Sleep 600ms
-Escape
-Sleep 400ms
-
-# Package selector confirm
+Sleep 450ms
+Space
+Sleep 550ms
 Enter
-Sleep 2.5s
 
-# Shell: "Install Oh-My-Zsh?" → yes
-Enter
-Sleep 1.5s
-
-# Dotfiles: "Do you have dotfiles repo?" → no (default)
-Enter
-Sleep 2.5s
-
-# macOS selector TUI — Enter opens confirmation dialog, second Enter confirms
-Enter
-Sleep 1.5s
-Enter
-Sleep 2s
-
-# Completion — hold for 3s then end
-Sleep 3s
+# Linear scrollback apply & completion summary — hold before loop
+Sleep 4.0s
