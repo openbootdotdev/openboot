@@ -41,11 +41,11 @@ body:
   - type: textarea
     id: output
     attributes:
-      label: Full terminal output
-      description: Paste the complete output — don't trim it.
+      label: Relevant terminal output (error lines)
+      description: Paste the lines around the error if you still have them. Please remove any tokens, API keys, or other private details.
       render: shell
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: expected
