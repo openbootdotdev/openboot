@@ -22,7 +22,8 @@ Then open a PR — use the template, it's short.
 
 ## Good First Contributions
 
-- Add a package to `internal/config/data/packages.yaml`
+- For catalog additions or metadata fixes, update the [openboot.dev catalog source](https://github.com/openbootdotdev/openboot.dev/blob/main/src/lib/package-metadata.ts). The CLI merges that catalog, or a fresh cached copy, into its built-in catalog when available.
+- Edit the [embedded fallback catalog](https://github.com/openbootdotdev/openboot/blob/main/internal/config/data/packages.yaml) only when the change should affect the built-in catalog shipped with the CLI, including what remains available when neither the server catalog nor a fresh cached copy can be loaded.
 - Fix a typo or improve an error message
 - Add a missing test
 
