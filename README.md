@@ -74,6 +74,8 @@ openboot
 
 </details>
 
+Hit a snag? [Report an install or snapshot issue](https://github.com/openbootdotdev/openboot/issues/new?template=bug_report.yml). Want to help? [Pick a starter task](https://github.com/openbootdotdev/openboot/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+
 ## How It Compares
 
 | | OpenBoot | Brewfile | chezmoi | nix-darwin |
