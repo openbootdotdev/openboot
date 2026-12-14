@@ -379,6 +379,9 @@ func parseInstalledCaskAppPaths(data []byte) (map[string]string, error) {
 		if c.Token == "" {
 			continue
 		}
+		for _, path := range installedPkgAppPaths(c.Artifacts) {
+			out[path] = c.Token
+		}
 		for _, art := range c.Artifacts {
 			rawApp, ok := art["app"]
 			if !ok {
@@ -396,4 +399,47 @@ func parseInstalledCaskAppPaths(data []byte) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// Installer suites can list their app bundles only in uninstall.delete.
+// Use literal paths from installed pkg casks, never basenames or patterns:
+// a separate copy in the user's Applications folder may be unmanaged.
+func installedPkgAppPaths(artifacts []map[string]json.RawMessage) []string {
+	var paths []string
+	hasPkg := false
+	for _, art := range artifacts {
+		if _, ok := art["pkg"]; ok {
+			hasPkg = true
+		}
+		raw, ok := art["uninstall"]
+		if !ok {
+			continue
+		}
+		var entries []struct {
+			Delete json.RawMessage `json:"delete"`
+		}
+		if json.Unmarshal(raw, &entries) != nil {
+			continue
+		}
+		for _, entry := range entries {
+			var targets []string
+			if json.Unmarshal(entry.Delete, &targets) != nil {
+				var single string
+				if json.Unmarshal(entry.Delete, &single) != nil {
+					continue
+				}
+				targets = []string{single}
+			}
+			for _, target := range targets {
+				if filepath.Dir(target) == "/Applications" && filepath.Clean(target) == target &&
+					strings.EqualFold(filepath.Ext(target), ".app") && !strings.ContainsAny(target, "*?[]{}") {
+					paths = append(paths, strings.ToLower(target))
+				}
+			}
+		}
+	}
+	if !hasPkg {
+		return nil
+	}
+	return paths
 }

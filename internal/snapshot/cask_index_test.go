@@ -225,3 +225,29 @@ func TestParseInstalledCaskAppPaths(t *testing.T) {
 	assert.Equal(t, "antigravity", paths["/applications/antigravity.app"])
 	assert.Equal(t, "antigravity", paths["antigravity.app"])
 }
+
+func TestInstalledPkgAppPaths(t *testing.T) {
+	paths, err := parseInstalledCaskAppPaths([]byte(`{"casks":[
+		{"token":"microsoft-office","artifacts":[
+			{"uninstall":[{"delete":[
+				"/Applications/Microsoft Word.app","/Applications/Microsoft Excel.app",
+				"/Applications/*.app","/Applications/Utilities/Other.app",
+				"/Library/Helper.app","/Applications/../Applications/Other.app",
+				"/Applications/Support"
+			]}]},
+			{"pkg":["Office.pkg",{"choices":[]}]},
+			{"zap":[{"trash":["/Applications/OneDrive.app"]}]}
+		]},
+		{"token":"single","artifacts":[{"pkg":["Single.pkg"]},{"uninstall":[{"delete":"/Applications/Single.app"}]}]},
+		{"token":"other","artifacts":[{"uninstall":[{"delete":"/Applications/Other.app"}]}]}
+	]}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"/applications/microsoft word.app":  "microsoft-office",
+		"/applications/microsoft excel.app": "microsoft-office",
+		"/applications/single.app":          "single",
+	}, paths)
+	assert.True(t, isManagedByBrew("/Applications/Microsoft Word.app", "microsoft word.app", paths))
+	assert.False(t, isManagedByBrew("/home/example/Applications/Microsoft Word.app", "microsoft word.app", paths))
+	assert.False(t, isManagedByBrew("/Applications/OneDrive.app", "onedrive.app", paths))
+}
