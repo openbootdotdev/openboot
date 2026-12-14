@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/openbootdotdev/openboot/internal/auth"
 	"github.com/openbootdotdev/openboot/internal/snapshot"
 )
 
@@ -86,9 +88,9 @@ func TestPostSnapshotToAPI_NewConfig_POSTReturnsSlug(t *testing.T) {
 	defer ts.Close()
 
 	snap := &snapshot.Snapshot{}
-	resultSlug, err := postSnapshotToAPI(snap, "My Setup", "desc", "public", "obt_token", ts.URL, "")
+	result, err := postSnapshotToAPI(snap, "My Setup", "desc", "public", "obt_token", ts.URL, "")
 	require.NoError(t, err)
-	assert.Equal(t, "my-new-config", resultSlug)
+	assert.Equal(t, "my-new-config", result.Slug)
 	assert.Equal(t, http.MethodPost, gotMethod, "new config must use POST")
 	assert.Equal(t, "Bearer obt_token", gotAuth, "must include Bearer token")
 	assert.Equal(t, "application/json", gotContentType)
@@ -113,9 +115,9 @@ func TestPostSnapshotToAPI_UpdateConfig_PUTSendsSlug(t *testing.T) {
 	defer ts.Close()
 
 	snap := &snapshot.Snapshot{}
-	resultSlug, err := postSnapshotToAPI(snap, "", "", "", "obt_token", ts.URL, "existing-config")
+	result, err := postSnapshotToAPI(snap, "Setup", "", "unlisted", "obt_token", ts.URL, "existing-config")
 	require.NoError(t, err)
-	assert.Equal(t, "existing-config", resultSlug)
+	assert.Equal(t, "existing-config", result.Slug)
 	assert.Equal(t, http.MethodPut, gotMethod, "update must use PUT")
 	assert.Equal(t, "existing-config", gotBody["config_slug"])
 }
@@ -169,7 +171,68 @@ func TestPostSnapshotToAPI_SlugFallbackWhenResponseEmpty(t *testing.T) {
 	defer ts.Close()
 
 	snap := &snapshot.Snapshot{}
-	resultSlug, err := postSnapshotToAPI(snap, "", "", "", "tok", ts.URL, "fallback-slug")
+	result, err := postSnapshotToAPI(snap, "Setup", "", "unlisted", "tok", ts.URL, "fallback-slug")
 	require.NoError(t, err)
-	assert.Equal(t, "fallback-slug", resultSlug, "must fall back to the passed-in slug")
+	assert.Equal(t, "fallback-slug", result.Slug, "must fall back to the passed-in slug")
+}
+
+func TestPublishSnapshotUpdateVisibility(t *testing.T) {
+	withNoSnapshotBrowser(t)
+	t.Setenv("HOME", t.TempDir())
+	require.NoError(t, auth.SaveToken(&auth.StoredAuth{
+		Token: "obt_test", Username: "alice", ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	for _, tc := range []struct {
+		current, saved, message string
+	}{
+		{"public", "public", "Share with others"},
+		{"unlisted", "unlisted", "This config is unlisted"},
+		{"private", "private", "This config is private"},
+		{"public", "private", "This config is private"},
+		{"private", "", "Could not confirm visibility"},
+		{"", "", ""},
+		{"unknown", "", ""},
+		{"not-found", "", ""},
+	} {
+		t.Run(tc.current+"-to-"+tc.saved, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "Bearer obt_test", r.Header.Get("Authorization"))
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/configs/setup":
+					if tc.current == "not-found" {
+						http.NotFound(w, r)
+						return
+					}
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"config": map[string]string{"name": "My Setup", "visibility": tc.current}}))
+				case "PUT /api/configs/from-snapshot":
+					assert.NotEmpty(t, tc.message, "unsafe update after failed lookup")
+					var body map[string]any
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					assert.Equal(t, "setup", body["config_slug"])
+					assert.Equal(t, "My Setup", body["name"])
+					assert.Equal(t, tc.current, body["visibility"])
+					assert.Equal(t, true, body["preserve_visibility"])
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"slug": "setup", "visibility": tc.saved}))
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+			t.Setenv("OPENBOOT_API_URL", ts.URL)
+			var err error
+			out := captureStderr(t, func() {
+				err = publishSnapshot(t.Context(), &snapshot.Snapshot{}, "setup")
+			})
+			if tc.message == "" {
+				require.ErrorContains(t, err, "cannot preserve visibility")
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.message)
+			if tc.saved != "private" {
+				assert.NotContains(t, out, "only you can see it")
+			}
+		})
+	}
 }
