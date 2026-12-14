@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
 	"github.com/openbootdotdev/openboot/internal/auth"
-	"github.com/openbootdotdev/openboot/internal/config"
 	"github.com/openbootdotdev/openboot/internal/httputil"
 	"github.com/openbootdotdev/openboot/internal/snapshot"
 	syncpkg "github.com/openbootdotdev/openboot/internal/sync"
@@ -52,10 +52,9 @@ func publishSnapshot(ctx context.Context, snap *snapshot.Snapshot, explicitSlug 
 	if targetSlug != "" {
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintf(os.Stderr, "  Publishing to @%s/%s (updating)\n", stored.Username, targetSlug)
-		// PUT endpoint requires name; fetch the existing config to preserve it.
-		userSlug := fmt.Sprintf("%s/%s", stored.Username, targetSlug)
-		if rc, fetchErr := config.FetchRemoteConfig(userSlug, stored.Token); fetchErr == nil {
-			configName = rc.Name
+		configName, visibility, err = fetchPublishMetadata(ctx, apiBase, targetSlug, stored.Token)
+		if err != nil {
+			return fmt.Errorf("cannot preserve visibility for %q: %w", targetSlug, err)
 		}
 		if configName == "" {
 			configName = targetSlug
@@ -69,13 +68,46 @@ func publishSnapshot(ctx context.Context, snap *snapshot.Snapshot, explicitSlug 
 		}
 	}
 
-	resultSlug, err := postSnapshotToAPI(snap, configName, configDesc, visibility, stored.Token, apiBase, targetSlug)
+	result, err := postSnapshotToAPI(snap, configName, configDesc, visibility, stored.Token, apiBase, targetSlug)
 	if err != nil {
 		return fmt.Errorf("publish snapshot: %w", err)
 	}
 
-	recordPublishResult(stored.Username, resultSlug, targetSlug, visibility, apiBase)
+	recordPublishResult(stored.Username, result.Slug, targetSlug, result.Visibility, apiBase)
 	return nil
+}
+
+// The install endpoint omits visibility. Read the owner's config before
+// updating because older servers default empty visibility to unlisted.
+func fetchPublishMetadata(ctx context.Context, apiBase, slug, token string) (string, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBase+"/api/configs/"+url.PathEscape(slug), nil)
+	if err != nil {
+		return "", "", fmt.Errorf("create config request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := httputil.Do(&http.Client{Timeout: apiRequestTimeout}, req)
+	if err != nil {
+		return "", "", fmt.Errorf("fetch config: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // standard HTTP body cleanup
+	if resp.StatusCode != http.StatusOK {
+		return "", "", fmt.Errorf("fetch config: HTTP %d", resp.StatusCode)
+	}
+	var data struct {
+		Config struct {
+			Name       string `json:"name"`
+			Visibility string `json:"visibility"`
+		} `json:"config"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return "", "", fmt.Errorf("decode config: %w", err)
+	}
+	switch data.Config.Visibility {
+	case "public", "unlisted", "private":
+		return data.Config.Name, data.Config.Visibility, nil
+	default:
+		return "", "", fmt.Errorf("missing or invalid config visibility")
+	}
 }
 
 // resolveTargetSlug returns the slug to update: explicit arg takes precedence,
@@ -121,7 +153,12 @@ func recordPublishResult(username, resultSlug, targetSlug, visibility, apiBase s
 	fmt.Fprintln(os.Stderr)
 }
 
-func postSnapshotToAPI(snap *snapshot.Snapshot, configName, configDesc, visibility, token, apiBase, slug string) (string, error) {
+type publishResult struct {
+	Slug       string `json:"slug"`
+	Visibility string `json:"visibility"`
+}
+
+func postSnapshotToAPI(snap *snapshot.Snapshot, configName, configDesc, visibility, token, apiBase, slug string) (publishResult, error) {
 	method := "POST"
 	reqBody := map[string]interface{}{
 		"name":        configName,
@@ -132,16 +169,18 @@ func postSnapshotToAPI(snap *snapshot.Snapshot, configName, configDesc, visibili
 	if slug != "" {
 		method = "PUT"
 		reqBody["config_slug"] = slug
+		// New servers preserve the live value even if it changed since GET.
+		reqBody["preserve_visibility"] = true
 	}
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", fmt.Errorf("marshal request: %w", err)
+		return publishResult{}, fmt.Errorf("marshal request: %w", err)
 	}
 
 	uploadURL := fmt.Sprintf("%s/api/configs/from-snapshot", apiBase)
 	req, err := http.NewRequest(method, uploadURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return "", fmt.Errorf("create upload request: %w", err)
+		return publishResult{}, fmt.Errorf("create upload request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
@@ -149,32 +188,29 @@ func postSnapshotToAPI(snap *snapshot.Snapshot, configName, configDesc, visibili
 	client := &http.Client{Timeout: apiRequestTimeout}
 	resp, err := httputil.Do(client, req)
 	if err != nil {
-		return "", fmt.Errorf("upload snapshot: %w", err)
+		return publishResult{}, fmt.Errorf("upload snapshot: %w", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // standard HTTP body cleanup
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		if readErr != nil {
-			return "", fmt.Errorf("upload failed (status %d): read response: %w", resp.StatusCode, readErr)
+			return publishResult{}, fmt.Errorf("upload failed (status %d): read response: %w", resp.StatusCode, readErr)
 		}
 		if resp.StatusCode == http.StatusConflict {
-			return "", parseConflictError(respBody)
+			return publishResult{}, parseConflictError(respBody)
 		}
-		return "", fmt.Errorf("upload failed (status %d): %s", resp.StatusCode, string(respBody))
+		return publishResult{}, fmt.Errorf("upload failed (status %d): %s", resp.StatusCode, string(respBody))
 	}
 
-	var result struct {
-		Slug string `json:"slug"`
-	}
+	var result publishResult
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("parse upload response: %w", err)
+		return publishResult{}, fmt.Errorf("parse upload response: %w", err)
 	}
-	resultSlug := result.Slug
-	if resultSlug == "" {
-		resultSlug = slug
+	if result.Slug == "" {
+		result.Slug = slug
 	}
-	return resultSlug, nil
+	return result, nil
 }
 
 func showUploadedConfigInfo(visibility, configURL, installURL string) {
@@ -198,10 +234,14 @@ func showUploadedConfigInfo(visibility, configURL, installURL string) {
 		fmt.Fprintf(os.Stderr, "    %s\n", installURL)
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, snapMutedStyle.Render("  (This config is unlisted - only people with the link can access it)"))
-	default:
+	case "private":
 		fmt.Fprintln(os.Stderr, snapBoldStyle.Render("  Manage your config:"))
 		fmt.Fprintf(os.Stderr, "    %s\n", configURL)
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, snapMutedStyle.Render("  (This config is private - only you can see it)"))
+	default:
+		fmt.Fprintln(os.Stderr, snapBoldStyle.Render("  Manage your config:"))
+		fmt.Fprintf(os.Stderr, "    %s\n", configURL)
+		fmt.Fprintln(os.Stderr, snapMutedStyle.Render("  Could not confirm visibility. Check before sharing."))
 	}
 }
