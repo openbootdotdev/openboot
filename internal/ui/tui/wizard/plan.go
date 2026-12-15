@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"maps"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,7 +24,12 @@ import (
 // remote config in config mode, from the catalog selection otherwise.
 func (m Model) buildPlan() installer.InstallPlan {
 	if m.rc != nil {
-		return installer.PlanForRemoteSelection(m.opts, m.rc, m.selected, m.selectedOnlinePkgs())
+		selected := m.selected
+		if m.hasSetupChoices() {
+			selected = maps.Clone(selected)
+			maps.DeleteFunc(selected, func(key string, _ bool) bool { return m.installed[key] })
+		}
+		return installer.PlanForRemoteSelection(m.opts, m.rc, selected, m.selectedOnlinePkgs())
 	}
 	return installer.PlanFromSelection(m.opts, m.selected, m.selectedOnlinePkgs())
 }

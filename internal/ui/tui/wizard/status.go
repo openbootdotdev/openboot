@@ -21,6 +21,9 @@ func (m Model) statusContent() (mode string, color lipgloss.Color, keys, right s
 		if m.probeIdx < len(m.probes) {
 			return "BOOT", cInfo, "probing this Mac…", cmdline
 		}
+		if m.hasSetupChoices() {
+			return "SETUP", cAccent, "↑↓ move · ↵ select · q quit", cmdline
+		}
 		return "BOOT", cInfo, "1 / 2 / 3 pick a loadout · c hand-pick from scratch · ↵ select", cmdline
 
 	case scrSelect:
@@ -28,8 +31,11 @@ func (m Model) statusContent() (mode string, color lipgloss.Color, keys, right s
 		if m.opts.DryRun {
 			action = "preview"
 		}
-		return "SELECT", cAccent,
-			"←→ pane · ↑↓ move · space toggle · / filter · a all · x clear · ↵ " + action,
+		hints := "←→ pane · ↑↓ move · space toggle · / filter · a all · x clear · ↵ " + action
+		if m.hasSetupChoices() {
+			hints = "esc back · ←→ pane · ↑↓ move · space toggle · / filter · ↵ review"
+		}
+		return "SELECT", cAccent, hints,
 			fmt.Sprintf("%d pkgs · ~%d min", m.selCount(), m.estMin())
 
 	case scrGit:

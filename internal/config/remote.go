@@ -333,7 +333,7 @@ func populateTypedPackages(converted map[string]json.RawMessage, typed []typedPa
 	var formulae, casks, npm, bun, uv, cargo, goPkgs PackageEntryList
 	var taps []string
 	for _, p := range typed {
-		entry := PackageEntry{Name: p.Name, Desc: p.Desc}
+		entry := p.PackageEntry
 		switch p.Type {
 		case "cask":
 			casks = append(casks, entry)

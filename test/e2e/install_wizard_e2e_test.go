@@ -10,7 +10,7 @@
 // integration-test discipline, every step waits for an on-screen marker before
 // sending keys — no fixed sleeps.
 //
-// These tests never confirm an install: the smoke test quits from the loadout
+// These tests never confirm a real install: the smoke test quits from the loadout
 // screen, and the choreography test walks boot → select → filter → toggle →
 // git identity and quits right before the final confirm. Boot probes are
 // read-only. The destructive counterpart that lets the install run for real
@@ -19,7 +19,9 @@ package e2e
 
 import (
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -59,13 +61,13 @@ type wizardSession struct {
 }
 
 // startWizardPty launches `<binary> install` under script(1) with a sized pty.
-func startWizardPty(t *testing.T, binary string, env []string) *wizardSession {
+func startWizardPty(t *testing.T, binary string, env []string, args ...string) *wizardSession {
 	t.Helper()
 
 	// script(1) allocates a pty; size it first so the wizard has a viewport
 	// (bubbletea renders nothing at 0x0).
-	cmd := exec.Command("script", "-q", "/dev/null",
-		"sh", "-c", "stty rows 30 cols 100; exec "+binary+" install")
+	ptyArgs := []string{"-q", "/dev/null", "sh", "-c", `stty rows 30 cols 100; exec "$@"`, "sh", binary, "install"}
+	cmd := exec.Command("script", append(ptyArgs, args...)...)
 	cmd.Env = env
 
 	stdin, err := cmd.StdinPipe()
@@ -246,4 +248,48 @@ func TestE2E_InstallWizard_MouseTogglesPackage(t *testing.T) {
 
 	s.send(t, "\x03") // ctrl+c — installs nothing
 	s.expectExit(t, 15*time.Second)
+}
+
+// Drive the config entry point through review and the linear dry-run apply.
+func TestE2E_InstallWizard_QuickSetup(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "setup.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{
+		"packages": [{"name":"openboot-essential-test","essential":true},"openboot-optional-test"],
+		"shell": {"oh_my_zsh": true}
+	}`), 0600))
+	binary := testutil.BuildTestBinary(t)
+	// Simulate the state after Quick Setup on the second run without
+	// installing anything or relying on the host's Homebrew packages.
+	require.NoError(t, os.WriteFile(filepath.Join(home, "brew"), []byte(`#!/bin/sh
+case "$1 $2" in
+  "list --formula") echo "$INSTALLED_FORMULA" ;;
+  "list --cask") exit 0 ;;
+  "--version " ) echo "Homebrew 4" ;;
+  *) exit 1 ;;
+esac
+`), 0700))
+	for _, tc := range []struct {
+		name, pick, installed, want, omit string
+	}{
+		{"Quick Setup", "\r", "", "openboot-essential-test", "openboot-optional-test"},
+		{"Full Setup", "2", "openboot-essential-test", "openboot-optional-test", "openboot-essential-test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := append(wizardEnv(home), "PATH="+home+":"+os.Getenv("PATH"), "INSTALLED_FORMULA="+tc.installed)
+			s := startWizardPty(t, binary, env, "--from", path, "--dry-run")
+			require.True(t, s.waitFor("Choose your setup", 90*time.Second), s.out.String())
+			s.send(t, tc.pick)
+			require.True(t, s.waitFor("Dry-run preview · "+tc.name, 10*time.Second), s.out.String())
+			s.send(t, "\r")
+			s.expectExit(t, 20*time.Second)
+
+			_, output, restored := strings.Cut(s.out.String(), "\x1b[?1049l")
+			require.True(t, restored, "apply must run after leaving the wizard")
+			assert.Contains(t, output, "brew install "+tc.want)
+			assert.NotContains(t, output, tc.omit)
+			assert.Contains(t, output, "Shell")
+			assert.Contains(t, output, "Dry run complete")
+		})
+	}
 }

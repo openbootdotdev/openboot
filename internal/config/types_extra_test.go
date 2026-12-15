@@ -245,3 +245,22 @@ func TestRemoteConfig_OldConfigOmittingNewFieldsStillDecodes(t *testing.T) {
 	assert.Nil(t, rc.DockApps)
 	assert.Nil(t, rc.LoginItems)
 }
+
+func TestEssentialPackageFormats(t *testing.T) {
+	for _, raw := range []string{
+		`{"packages":["curl",{"name":"git","desc":"VCS","essential":true}],"casks":[{"name":"warp","essential":true}],"npm":["prettier"]}`,
+		`{"packages":["curl",{"type":"formula","name":"git","desc":"VCS","essential":true},{"type":"cask","name":"warp","essential":true},{"type":"npm","name":"prettier","essential":false}]}`,
+	} {
+		rc, err := UnmarshalRemoteConfigFlexible([]byte(raw))
+		require.NoError(t, err)
+		require.NoError(t, rc.Validate())
+		assert.Equal(t, PackageEntryList{{Name: "curl"}, {Name: "git", Desc: "VCS", Essential: true}}, rc.Packages)
+		assert.Equal(t, PackageEntryList{{Name: "warp", Essential: true}}, rc.Casks)
+		assert.Equal(t, PackageEntryList{{Name: "prettier"}}, rc.Npm)
+		data, err := json.Marshal(rc.Npm)
+		require.NoError(t, err)
+		assert.JSONEq(t, `[{"name":"prettier"}]`, string(data))
+	}
+	_, err := UnmarshalRemoteConfigFlexible([]byte(`{"packages":[{"name":"git","essential":"yes"}]}`))
+	require.Error(t, err)
+}

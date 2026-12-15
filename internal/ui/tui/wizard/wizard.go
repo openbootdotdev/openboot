@@ -58,7 +58,7 @@ type Model struct {
 
 	// rc, when non-nil, puts the wizard in config mode (install <slug> / -u /
 	// --from / alias): the select screen shows the config's own packages
-	// instead of the catalog, probing auto-advances past the loadout question,
+	// instead of the catalog, setup choices depend on essential packages,
 	// and the plan is built from the filtered config.
 	rc       *config.RemoteConfig
 	srcLabel string // "user/slug" (or config name) shown in the status bar
@@ -70,11 +70,12 @@ type Model struct {
 	confirmed     bool // true once install has been kicked off
 
 	// ── boot ──
-	probes    []probeRow
-	probeIdx  int // index of the running probe; == len(probes) when done
-	loadouts  []loadout
-	loadCur   int
-	installed map[string]bool // catalog packages already present on this Mac
+	probes          []probeRow
+	probeIdx        int // index of the running probe; == len(probes) when done
+	loadouts        []loadout
+	customSelection map[string]bool // restored when backing out of Quick or Full review
+	loadCur         int
+	installed       map[string]bool // catalog packages already present on this Mac
 
 	// ── select ──
 	cats     []config.Category
@@ -134,12 +135,7 @@ func NewForConfig(version string, opts *config.InstallOptions, rc *config.Remote
 	m := New(version, opts)
 	m.rc = rc
 	m.srcLabel = configLabel(rc)
-	m.cats = categoriesFromConfig(rc)
-	for _, c := range m.cats {
-		for _, p := range c.Packages {
-			m.selected[p.Name] = true
-		}
-	}
+	m.cats, m.selected, m.loadouts = configChoices(rc)
 	return m
 }
 

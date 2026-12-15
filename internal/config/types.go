@@ -59,50 +59,29 @@ type SnapshotGitConfig struct {
 	UserEmail string
 }
 
-// PackageEntry represents a package with an optional description.
+// PackageEntry is a package in a saved config. Essential opts it into Quick Setup.
 type PackageEntry struct {
-	Name string `json:"name"`
-	Desc string `json:"desc,omitempty"`
+	Name      string `json:"name"`
+	Desc      string `json:"desc,omitempty"`
+	Essential bool   `json:"essential,omitempty"`
 }
 
-// PackageEntryList is a list of PackageEntry that unmarshals from either
-// ["git","curl"] (flat strings) or [{"name":"git","desc":"..."}] (objects).
+// PackageEntryList accepts both names and objects, so marking one package
+// essential doesn't require rewriting the remaining string entries.
 type PackageEntryList []PackageEntry
 
-// UnmarshalJSON handles both flat string arrays and object arrays.
 func (p *PackageEntryList) UnmarshalJSON(data []byte) error {
-	// Try flat string array first (most common from server responses).
-	var names []string
-	if err := json.Unmarshal(data, &names); err == nil {
-		result := make([]PackageEntry, len(names))
-		for i, n := range names {
-			result[i] = PackageEntry{Name: n}
-		}
-		*p = result
-		return nil
+	var items []typedPackage
+	if err := json.Unmarshal(data, &items); err != nil {
+		return fmt.Errorf("invalid package list: %w", err)
 	}
-
-	// Try object array [{name, desc}]. Reject if any entry has a "type"
-	// field — those must be split by UnmarshalRemoteConfigFlexible instead.
-	var raw []json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("packages must be a string array or object array: %w", err)
-	}
-
-	entries := make([]PackageEntry, 0, len(raw))
-	for _, item := range raw {
-		var probe struct {
-			Type string `json:"type"`
-		}
-		if err := json.Unmarshal(item, &probe); err == nil && probe.Type != "" {
-			// Has a "type" field — bail so the caller's typed-object path handles it.
+	entries := make(PackageEntryList, 0, len(items))
+	for _, item := range items {
+		if item.Type != "" {
+			// UnmarshalRemoteConfigFlexible splits typed packages by manager.
 			return fmt.Errorf("object has type field; needs typed splitting")
 		}
-		var entry PackageEntry
-		if err := json.Unmarshal(item, &entry); err != nil {
-			return fmt.Errorf("invalid package entry: %w", err)
-		}
-		entries = append(entries, entry)
+		entries = append(entries, item.PackageEntry)
 	}
 	*p = entries
 	return nil
@@ -197,12 +176,25 @@ type RemoteMacOSPref struct {
 	Host string `json:"host,omitempty"`
 }
 
-// typedPackage represents a package entry with name, type, and optional
-// description, as returned by the openboot.dev API.
 type typedPackage struct {
-	Name string `json:"name"`
+	PackageEntry
 	Type string `json:"type"`
-	Desc string `json:"desc,omitempty"`
+}
+
+func (p *typedPackage) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		var name string
+		if err := json.Unmarshal(data, &name); err != nil {
+			return fmt.Errorf("decode package name: %w", err)
+		}
+		*p = typedPackage{PackageEntry: PackageEntry{Name: name}}
+		return nil
+	}
+	type object typedPackage
+	if err := json.Unmarshal(data, (*object)(p)); err != nil {
+		return fmt.Errorf("decode package entry: %w", err)
+	}
+	return nil
 }
 
 // Preset defines a named collection of CLI, cask, and npm packages.
