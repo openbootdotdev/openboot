@@ -1,45 +1,20 @@
+# PRs run the same suite at the end of Test's macOS job.
 name: vm-e2e-spike
 
 on:
   push:
     branches: ["test/vm-e2e-speed"]
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
 
-# Superseded PR runs should not consume runner capacity. Other events stay independent.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  vm-e2e:
+  standalone-vm:
+    name: Standalone L4
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
-
-      - name: Build binary
-        run: make build
-
-      # GitHub's hosted images may include third-party taps (aws/tap,
-      # azure/bicep, hashicorp/tap). Recent Homebrew refuses
-      # to load formulae/casks from untrusted taps, which breaks `brew`
-      # operations the L4 suite drives. Trust everything already tapped so
-      # the runner behaves like a normal dev machine.
-      - name: Trust pre-existing Homebrew taps
-        run: |
-          brew tap | while read -r t; do
-            [ -n "$t" ] && brew trust "$t" 2>/dev/null || true
-          done
-
-      - name: Run L4 vm tests
-        run: |
-          go test -v -timeout 55m -tags="e2e,vm" \
-            -run 'TestVM_' \
-            ./test/e2e/...
+      - run: make build
+      - uses: ./.github/actions/vm-e2e

@@ -37,18 +37,20 @@ Tests are split across four tiers. Which one runs where:
 | **L1 Unit + Integration + Contract** | Pure-Go logic with faked `Runner` *plus* real `brew` / `git` / `npm` against temp dirs and real `httptest` servers | `make test-unit` (~75s) | Every push (pre-push hook); CI on push/PR |
 | **L2 Contract schema** | JSON schema validation against [openboot-contract](https://github.com/openbootdotdev/openboot-contract) | (runs in CI only) | CI on push/PR |
 | **L3 E2E binary** | Compiled binary driven by scripts; `-tags=e2e` | `make test-e2e` | CI on release |
-| **L4 VM e2e** | Full destructive suite (`-tags="e2e,vm"`). Installs real packages, modifies `~/.zshrc`, writes `defaults`. Each run requires a clean macOS host (Apple Silicon). | CI only — `vm-e2e-spike.yml` on `macos-15` | Every PR as the required `vm-e2e` check. No local target. |
+| **L4 VM e2e** | Full destructive suite (`-tags="e2e,vm"`). Installs real packages, modifies `~/.zshrc`, writes `defaults`. Each run requires a clean macOS host (Apple Silicon). | CI only — `test.yml` on `macos-15` | Every PR as the required `vm-e2e` check. No local target. |
 
 Rules of thumb:
 
 - **Local dev:** run nothing manually if hooks are installed. `make test-unit` on demand when you want a sanity check. Skip L2+ unless you're cutting a release.
 - **Before pushing:** `make test-unit` (the pre-push hook does this automatically). Requires `brew` / `git` / `npm` on PATH — they are queried read-only against temp dirs, no real installs.
-- **Before tagging a release:** check that the L4 CI job (`vm-e2e-spike.yml`) is green on the latest commit on `main`. `auto-release.yml` opens a `release-ready` issue on `feat:` thresholds to nudge you here.
+- **Before tagging a release:** verify the latest merged PR passed `vm-e2e`. For a fresh L4 run on `main`, dispatch `vm-e2e-spike.yml`. `auto-release.yml` opens a `release-ready` issue on `feat:` thresholds to nudge you here.
 
 ## VM E2E
 
-L4 tests run on GitHub Actions (`macos-15` runner, Apple Silicon, `vm-e2e-spike.yml`).
-Each job gets a fresh macOS VM — no local setup or Makefile target required.
+Each PR gets one fresh `macos-15` Apple Silicon VM in `test.yml`.
+The destructive L4 suite runs last in `unit (L1)` and reports the required
+`vm-e2e` check. The standalone `vm-e2e-spike.yml` workflow uses the same
+suite for manual runs and the spike branch.
 
 ## Git Hooks
 

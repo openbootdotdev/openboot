@@ -11,23 +11,23 @@ this doc to bring it back in sync.
 
 ## Required checks (block merge)
 
-All six run on every PR. There is no post-merge-only tier: every job in
-`.github/workflows/test.yml` fires on `push` (to `main`/`master`),
-`pull_request`, `repository_dispatch` (`contract-updated`), and
-`workflow_dispatch` alike, with no path-based filtering. The
-`curl|bash smoke` and `old-cli compat`
-checks are Linux result gates: their tests execute after L1 in the same
-macOS job, and both gates require that whole job to succeed. They run even
-when the macOS job fails or is cancelled, so a skipped dependency cannot
-silently satisfy branch protection.
+Every PR requests one fresh Apple Silicon Mac. The `unit (L1)` job in
+`test.yml` runs lint, vet, L1, the install smoke test, previous CLI
+compatibility and finally the destructive L4 suite. The two mock installs
+use separate temporary home directories to keep their state out of L4.
+The contract check runs independently on Linux.
 
-Each PR requests three macOS runners: lint, the combined L1/smoke/compat
-job, and L4. New commits cancel older runs of the same PR in Test, Harness,
-and vm-e2e-spike; push, scheduled, and manual runs remain independent.
+Four Linux jobs preserve the protected names `lint`, `curl|bash smoke`,
+`old-cli compat` and `vm-e2e`. Each requires both a successful macOS job
+and a successful outcome for its own step. A failure in any stage can
+therefore turn several checks red. Start diagnosis with the first failing
+step in `unit (L1)`. If GitHub fails to allocate the Mac, rerun the failed
+jobs in Test.
 
-`vm-e2e` is the exception in the other direction — it is **PR-only**. Its
-workflow's `push` trigger is scoped to the `test/vm-e2e-speed` spike
-branch, so it does not run on `main` at all.
+Test and Harness cancel superseded runs of the same PR. Push, dispatch
+and scheduled runs remain independent. Only PRs run L4 in Test. The
+standalone `vm-e2e-spike.yml` workflow remains available for manual runs
+and pushes to `test/vm-e2e-speed`.
 
 | Check | Workflow | Why required |
 |---|---|---|
@@ -36,7 +36,7 @@ branch, so it does not run on `main` at all.
 | `contract schema (L2)` | Test | Validates remote-config / snapshot JSON against the `openboot-contract` schemas, and asserts the CLI decoders consume the canonical fixtures losslessly. |
 | `curl\|bash smoke` | Test | Builds the binary, starts `scripts/mock-server.py`, and pipes a served install script into `bash`, driving `openboot install -s -u <slug>` end to end against a mock API. Despite the name it does **not** exercise `scripts/install.sh` — that is covered in L1 by `test/integration/install_script_test.go`. |
 | `old-cli compat` | Test | Runs the previous release binary against the current mock server. Catches server-side changes that would break already-shipped CLIs. |
-| `vm-e2e` | vm-e2e-spike | Exercises the destructive install paths and TUI choreography on a fresh Apple Silicon macOS VM. |
+| `vm-e2e` | Test | Exercises the destructive install paths and TUI choreography on a fresh Apple Silicon macOS VM. |
 
 ### Not required (and why)
 
@@ -81,30 +81,13 @@ users in past commits:
   cannot safely run inside L1, including real Homebrew installs and the
   install-wizard choreography on a fresh macOS VM.
 
-### The cost of requiring the two network-dependent checks
+### The two network-dependent checks
 
-`contract schema (L2)` checks out `openboot-contract@main` and
-`old-cli compat` downloads the previous GitHub release, so requiring
-both ties every merge to state outside this repo. They fail in opposite
-directions, and the difference is worth knowing before you trust either
-badge:
-
-- `contract schema (L2)` **blocks**. A red or mid-edit `openboot-contract`
-  main stops every PR, including ones that touch neither the contract nor
-  the decoders. That is the deliberate trade: tolerant decoders like
-  `UnmarshalRemoteConfigFlexible` hide wire drift from every other check,
-  so the alternative to a blocked PR is a user bug report.
-- `old-cli compat` **passes silently**. Its release lookup ends in
-  `|| true` and writes a possibly-empty `version=`, and every step after
-  it is gated on `steps.prev.outputs.version != ''`. A GitHub API blip,
-  or no stable release still carrying the arch asset, yields a green
-  check that ran no compat test at all. It cannot block a PR — but a
-  green tick is therefore not evidence that compat was verified.
-
-If external flakiness does start blocking unrelated work, the escape
-hatch is the documented bypass under *Operating principles*, not quietly
-dropping the contexts from protection while this doc still lists them —
-that is the exact drift this file exists to prevent.
+Both checks depend on resources outside the repository. A missing contract
+checkout or invalid fixture fails L2. The compatibility step retries the
+release lookup and fails if it cannot find a stable macOS binary for the
+runner architecture. Inspect the release lookup, download and mock server
+steps before attributing a failure to a CLI regression.
 
 ## How to change this policy
 
