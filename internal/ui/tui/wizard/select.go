@@ -45,27 +45,6 @@ type searchDoneMsg struct {
 	results []config.Package
 }
 
-// categoriesFromConfig maps a remote config's package lists onto sidebar
-// categories, so the select screen browses a config the same way it browses
-// the catalog. Empty lists produce no category.
-func categoriesFromConfig(rc *config.RemoteConfig) []config.Category {
-	var cats []config.Category
-	add := func(name string, entries config.PackageEntryList, cask, npm bool) {
-		if len(entries) == 0 {
-			return
-		}
-		pkgs := make([]config.Package, 0, len(entries))
-		for _, e := range entries {
-			pkgs = append(pkgs, config.Package{Name: e.Name, Description: e.Desc, IsCask: cask, IsNpm: npm})
-		}
-		cats = append(cats, config.Category{Name: name, Packages: pkgs})
-	}
-	add("cli tools", rc.Packages, false, false)
-	add("apps", rc.Casks, true, false)
-	add("npm", rc.Npm, false, true)
-	return cats
-}
-
 // ── the "selected" review category ──
 
 // reviewPackages gathers every selected package out of cats, in catalog order.
@@ -256,14 +235,14 @@ func (m Model) filterOnline(in []config.Package) []config.Package {
 // synthetic "online" sidebar category so they stay visible (and deselectable)
 // after the filter clears — they have no home in the local catalog.
 func (m *Model) togglePkg(p config.Package) {
-	if m.isInstalled(p.Name) {
+	if m.isInstalled(p.SelectionKey()) {
 		return
 	}
-	m.toggle(p.Name)
+	m.toggle(p.SelectionKey())
 	if !m.onlineKnown[p.Name] {
 		return
 	}
-	if m.selected[p.Name] {
+	if m.selected[p.SelectionKey()] {
 		m.addOnlinePick(p)
 	} else {
 		m.removeOnlinePick(p.Name)
@@ -317,7 +296,7 @@ func (m Model) selectedOnlinePkgs() []config.Package {
 			continue
 		}
 		for _, p := range c.Packages {
-			if m.selected[p.Name] {
+			if m.selected[p.SelectionKey()] {
 				out = append(out, p)
 			}
 		}
@@ -407,6 +386,11 @@ func (m Model) updateSelect(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocy
 		m.typing, m.query, m.rowCur, m.scroll, m.selFocus = true, "", 0, 0, focusList
 		m.clearOnline()
 	case "esc":
+		if m.hasSetupChoices() {
+			m.screen, m.hoverRow = scrBoot, -1
+			m.clearOnline()
+			return m, nil
+		}
 		m.query, m.rowCur, m.scroll = "", 0, 0
 		m.clearOnline()
 	case "left", "h":
@@ -433,8 +417,8 @@ func (m Model) updateSelect(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocy
 		}
 	case "a":
 		for _, p := range pool {
-			if !m.isInstalled(p.Name) {
-				m.selected[p.Name] = true
+			if !m.isInstalled(p.SelectionKey()) {
+				m.selected[p.SelectionKey()] = true
 			}
 		}
 	case "x":
@@ -621,11 +605,11 @@ func (m Model) selectSidebar(h int) []string {
 		// and no way to find its own selection.
 		selN, todo, total := 0, 0, len(c.Packages)
 		for _, p := range c.Packages {
-			if !m.selected[p.Name] {
+			if !m.selected[p.SelectionKey()] {
 				continue
 			}
 			selN++
-			if !m.installed[p.Name] {
+			if !m.installed[p.SelectionKey()] {
 				todo++
 			}
 		}
@@ -729,8 +713,8 @@ func (m Model) selectList(w, h int) []string {
 }
 
 func (m Model) renderRow(p config.Package, cursor bool, w int) string {
-	installed := m.installed[p.Name]
-	on := m.selected[p.Name]
+	installed := m.installed[p.SelectionKey()]
+	on := m.selected[p.SelectionKey()]
 
 	box := fg(cDim3).Render("◯")
 	switch {
@@ -774,6 +758,8 @@ func (m Model) renderRow(p config.Package, cursor bool, w int) string {
 
 func pkgType(p config.Package) string {
 	switch {
+	case p.Manager != "":
+		return p.Manager
 	case p.IsNpm:
 		return "npm"
 	case p.IsCask:

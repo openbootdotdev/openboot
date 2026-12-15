@@ -15,6 +15,20 @@ type Package struct {
 	Description string `yaml:"desc"`
 	IsCask      bool   `yaml:"cask"`
 	IsNpm       bool   `yaml:"npm"`
+	Manager     string `yaml:"-" json:"-"` // config wizard only
+}
+
+// SelectionKey keeps same-named packages from different managers independent.
+// Catalog and legacy selections use bare names.
+func (p Package) SelectionKey() string {
+	if p.Manager == "" {
+		return p.Name
+	}
+	return PackageKey(p.Manager, p.Name)
+}
+
+func PackageKey(manager, name string) string {
+	return manager + ":" + name
 }
 
 type Category struct {
