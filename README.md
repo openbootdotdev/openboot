@@ -96,6 +96,26 @@ Hit a snag? [Report an install or snapshot issue](https://github.com/openbootdot
 - **Smart about duplicates** — Detects what's already installed, skips it
 - **Snapshot** — Capture everything and save/publish to share with another Mac
 
+## Essential Packages & Quick Setup
+
+Mark the tools you need to get back to work with `"essential": true` in a config file. For example, save this as `setup.json` and run `openboot install --from ./setup.json --dry-run` in a terminal.
+
+```json
+{
+  "packages": [{"name": "git", "essential": true}, "ffmpeg"],
+  "casks": [{"name": "visual-studio-code", "essential": true}, "figma"],
+  "shell": {"oh_my_zsh": true}
+}
+```
+
+- **Quick Setup** installs Git and VS Code, applies the configured environment settings, then exits.
+- **Full Setup** installs all four packages and applies the same settings.
+- **Custom Setup** opens the package picker with all four selected.
+
+Remove `--dry-run` to apply the reviewed plan. Run the same config again and choose Full Setup to install the rest. OpenBoot skips packages it finds already installed.
+
+With no essentials, the wizard opens the usual picker. If every package is essential, it offers Full and Custom only. The menu also works with cloud configs that supply the flag. Silent installs, non-interactive runs, `--pick`, and saved sync sources keep their existing behavior.
+
 ## Web Dashboard
 
 [openboot.dev](https://openboot.dev) — if you'd rather click than type commands.

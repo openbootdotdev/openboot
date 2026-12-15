@@ -38,11 +38,15 @@ Source resolution (positional argument, in order):
 With no arguments, resumes from your saved sync source (or runs the interactive
 wizard if you have never synced before).
 
+When a config marks some packages with "essential": true, the wizard offers
+Quick Setup for those packages, Full Setup for all, and Custom Setup to pick
+manually. Quick Setup still applies the configured environment settings.
+
 Explicit flags (--from, --user, -p) take precedence over the positional argument.`,
 	Example: `  # Interactive setup (or resume last sync)
   openboot install
 
-  # Quick setup with a built-in preset
+  # Start with a built-in preset
   openboot install -p developer
 
   # Install from your cloud config

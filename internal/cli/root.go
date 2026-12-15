@@ -27,7 +27,7 @@ shell configuration, and macOS preferences.`,
 	Example: `  # Interactive setup
   openboot install
 
-  # Quick setup with a preset
+  # Start with a preset
   openboot install -p developer
 
   # Install from your cloud config
