@@ -19,22 +19,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
-    name: lint
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: "go.mod"
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-
   unit:
     name: unit (L1)
     runs-on: macos-15
+    # Keep the full 60-minute VM budget after the read-only checks.
+    timeout-minutes: 90
+    outputs:
+      lint: ${{ steps.lint.outcome }}
+      smoke: ${{ steps.smoke.outcome }}
+      compat: ${{ steps.compat.outcome }}
+      vm: ${{ steps.vm.outcome }}
     permissions:
       id-token: write
       contents: read
@@ -46,6 +40,12 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: "go.mod"
+
+      - name: golangci-lint
+        id: lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
 
       - name: Vet
         run: go vet ./...
@@ -86,11 +86,17 @@ jobs:
           done
 
       - name: Run curl|bash install (dry-run)
-        run: curl -fsSL http://localhost:18888/testuser/test-config/install | bash
+        id: smoke
+        env:
+          HOME: ${{ runner.temp }}/smoke-home
+          OPENBOOT_DISABLE_AUTOUPDATE: "1"
+        run: |
+          mkdir -p "$HOME"
+          curl -fsSL http://localhost:18888/testuser/test-config/install | bash
 
       - name: Stop mock server
         if: always()
-        run: kill $(cat /tmp/mock-pid) 2>/dev/null || true
+        run: if test -f /tmp/mock-pid; then kill "$(cat /tmp/mock-pid)" 2>/dev/null || true; fi
 
       - name: Get previous release version
         id: prev
@@ -103,7 +109,7 @@ jobs:
           else
             ASSET="openboot-darwin-amd64"
           fi
-          PREV=$(curl -sf https://api.github.com/repos/openbootdotdev/openboot/releases \
+          PREV=$(curl --retry 3 -fsS https://api.github.com/repos/openbootdotdev/openboot/releases \
             -H "Authorization: Bearer $GITHUB_TOKEN" | \
             ASSET="$ASSET" python3 -c "
           import json, os, sys
@@ -118,12 +124,11 @@ jobs:
           if stable:
               print(stable[0]['tag_name'])
           else:
-              sys.exit(1)
-          " 2>/dev/null) || true
+              sys.exit('No previous stable release has the required macOS binary')
+          ")
           echo "version=$PREV" >> $GITHUB_OUTPUT
 
       - name: Download previous release binary
-        if: steps.prev.outputs.version != ''
         run: |
           VER="${{ steps.prev.outputs.version }}"
           ARCH=$(uname -m)
@@ -138,7 +143,6 @@ jobs:
           chmod +x /tmp/openboot-prev
 
       - name: Start mock server for compat test
-        if: steps.prev.outputs.version != ''
         run: |
           python3 scripts/mock-server.py 18889 /tmp/openboot-prev &
           echo $! > /tmp/compat-mock-pid
@@ -148,8 +152,12 @@ jobs:
           done
 
       - name: Run previous binary against current mock
-        if: steps.prev.outputs.version != ''
+        id: compat
+        env:
+          HOME: ${{ runner.temp }}/compat-home
+          OPENBOOT_DISABLE_AUTOUPDATE: "1"
         run: |
+          mkdir -p "$HOME"
           if /tmp/openboot-prev install --help >/dev/null 2>&1; then
             OPENBOOT_DRY_RUN=true OPENBOOT_API_URL=http://localhost:18889 \
               /tmp/openboot-prev install -s testuser/test-config
@@ -160,7 +168,14 @@ jobs:
 
       - name: Stop compat mock server
         if: always()
-        run: kill $(cat /tmp/compat-mock-pid) 2>/dev/null || true
+        run: if test -f /tmp/compat-mock-pid; then kill "$(cat /tmp/compat-mock-pid)" 2>/dev/null || true; fi
+
+      # This suite changes the host. Keep it last and PR-only.
+      - name: Run L4 VM tests
+        id: vm
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 60
+        uses: ./.github/actions/vm-e2e
 
   contract:
     name: contract schema (L2)
@@ -212,17 +227,31 @@ jobs:
           OPENBOOT_CONTRACT_DIR: ${{ github.workspace }}/.contract
         run: go test -v -tags=contract ./test/contract
 
-  # Preserve required check names without requesting two more macOS runners.
+  # Keep the protected check names. A cancelled job or skipped step must
+  # never satisfy a required check, even if the other steps succeeded.
+  lint:
+    name: lint
+    needs: unit
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require macOS job and lint step to pass
+        env:
+          MACOS_RESULT: ${{ needs.unit.result }}
+          STEP_RESULT: ${{ needs.unit.outputs.lint }}
+        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+
   curl-bash-smoke:
     name: curl|bash smoke
     needs: unit
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require combined macOS checks to pass
+      - name: Require macOS job and smoke step to pass
         env:
           MACOS_RESULT: ${{ needs.unit.result }}
-        run: test "$MACOS_RESULT" = success
+          STEP_RESULT: ${{ needs.unit.outputs.smoke }}
+        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
 
   cli-compat:
     name: old-cli compat
@@ -230,7 +259,20 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require combined macOS checks to pass
+      - name: Require macOS job and compat step to pass
         env:
           MACOS_RESULT: ${{ needs.unit.result }}
-        run: test "$MACOS_RESULT" = success
+          STEP_RESULT: ${{ needs.unit.outputs.compat }}
+        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+
+  vm-e2e:
+    name: vm-e2e
+    needs: unit
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require macOS job and vm step to pass
+        env:
+          MACOS_RESULT: ${{ needs.unit.result }}
+          STEP_RESULT: ${{ needs.unit.outputs.vm }}
+        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
