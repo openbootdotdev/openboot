@@ -48,12 +48,13 @@ Three regulation categories:
 | Arch. | `dryrun` — destructive ops must check `DryRun` | L1 | `internal/archtest/dryrun_test.go` |
 | Arch. | `fmtprint` — UI output via `ui.*` helpers, not raw `fmt.Print*` | L1 | `internal/archtest/fmtprint_test.go` |
 | Arch. | `install.sh` must not prompt on stdin — under `curl \| bash` stdin is the script | L1 | `internal/archtest/installsh_test.go` |
-| Behav. | L1 unit + integration + contract (faked runners *and* real brew/git/npm in temp dirs) | pre-push, CI | `make test-unit` |
+| Behav. | L1 unit + integration + contract (faked runners *and* real brew/git/npm in temp dirs; the real-`brew` files carry the `homebrew` build tag) | pre-push, CI | `make test-unit` (includes `-tags=homebrew`); CI runs it on Linux without the tag and in the macOS job with it |
 | Behav. | L2 contract schema (against openboot-contract repo) | every PR | `.github/workflows/test.yml` `contract` job |
 | Behav. | L3 e2e binary | release | `make test-e2e` |
-| Behav. | L4 VM e2e (`vm`) — required full destructive suite on a clean macOS host | every PR | `.github/workflows/test.yml` runs `.github/actions/vm-e2e` last on macos-15 |
+| Behav. | L4 VM e2e (`vm`) — required full destructive suite on a clean macOS host | PRs that can affect it, and every push to `main` | `.github/workflows/test.yml` `macOS (Homebrew + L4)` job runs `.github/actions/vm-e2e` last on macos-15 |
+| Behav. | PR change classifier — skips the macOS job for docs, agent files, other workflows, repo metadata and `internal/**/*_test.go` changes; pushes to `main` and manual runs always need it | every PR | `.github/workflows/test.yml` `changes` job |
 | Behav. | `install.sh` upgrade over an existing install — tap refresh, upgrade, reinstall fallback, and resolved-version reporting with fake Homebrew/OpenBoot commands | L1 | `test/integration/install_script_test.go` |
-| Behav. | Install-wizard TUI on a real pty — L3: launch/quit smoke + full keyboard choreography (stops before confirm, installs nothing); L4: same key sequence through a real install via `expect(1)`, asserting brew/git system state | L3 at release, L4 every PR | `test/e2e/install_wizard_e2e_test.go`, `test/e2e/install_wizard_vm_test.go` |
+| Behav. | Install-wizard TUI on a real pty — L3: launch/quit smoke + full keyboard choreography (stops before confirm, installs nothing); L4: same key sequence through a real install via `expect(1)`, asserting brew/git system state | L3 at release; L4 in the macOS job for PRs that can affect it and every push to `main` | `test/e2e/install_wizard_e2e_test.go`, `test/e2e/install_wizard_vm_test.go` |
 | Behav. | curl\|bash smoke — mock-served install script piped into `bash`, driving the built binary through a config install (**not** `scripts/install.sh`; that's the L1 row above) | every PR | `.github/workflows/test.yml` `curl-bash-smoke` job |
 | Behav. | Auto-release sensor — patch fast lane (`fix:`-only) auto-tags + dispatches `release.yml`; feat threshold opens a `release-ready` issue (check L4 CI green, then tag manually) | push to `main` | `.github/workflows/auto-release.yml` |
 | Behav. | Release notes — Conventional Commits since previous tag, grouped by type (Features / Bug Fixes / etc) + Full Changelog link, appended to the install-instructions template | tag push or `workflow_dispatch` | `.github/workflows/release.yml` (`Write release notes` step) |
@@ -63,11 +64,16 @@ Three regulation categories:
 | Maint. | `golangci-lint` on the staged diff | local git pre-commit | `scripts/hooks/pre-commit` |
 | Drift loop | Failed harness sensor → open/update GitHub issue | on main / nightly | `.github/workflows/drift-to-issue.yml` |
 
-Each PR requests one macOS runner. The `unit (L1)` job runs lint, vet, L1,
-smoke, compatibility and L4 in order. Linux jobs report lint, smoke,
-compatibility and L4 results under the existing required names. Test and
-Harness cancel superseded PR runs. See the [merge policy](MERGE_POLICY.md)
-for failure handling.
+Everything that can run on Linux does: `lint`, `unit (L1)`,
+`curl|bash smoke`, `old-cli compat` and `contract schema (L2)` are separate
+`ubuntu-latest` jobs, so a macOS runner that never gets allocated cannot turn
+them red. One `macOS (Homebrew + L4)` job runs darwin `go vet`, the
+`homebrew`-tagged integration tests and L4 in order, and the `changes` job
+decides whether a PR needs it. The `vm-e2e` gate passes only when the macOS
+job succeeded or was legitimately skipped; a cancelled or unallocated Mac
+still fails it. Pushes to `main` always run the macOS job, as the backstop
+for anything a PR skipped. Test and Harness cancel superseded PR runs. See
+the [merge policy](MERGE_POLICY.md) for failure handling.
 
 ## The steering loop
 
@@ -122,8 +128,10 @@ it survives doc rot.
 - **L4 runs on GitHub Actions, not a self-hosted runner.** `macos-15`
   runners are Apple Silicon VMs — each job gets a fresh clean macOS
   environment, which is exactly what L4 needs. Tart is no longer required.
-  Test runs L4 last on every PR and reports the required `vm-e2e` check.
-  The standalone workflow uses the same composite action for manual runs.
+  Test runs L4 last in the `macOS (Homebrew + L4)` job — on PRs that can
+  affect it and on every push to `main` — and reports the required `vm-e2e`
+  check. The standalone workflow uses the same composite action for manual
+  runs.
 
 ## How agents should think about this file
 

@@ -53,6 +53,7 @@ make build-release VERSION=0.25.0    # optimized + UPX
 make test-unit                       # L1 (~75s) — unit + integration + contract; pre-push hook
 make test-e2e                        # L3 compiled binary
                                      # L4 — destructive e2e runs in CI only (test.yml on macos-15)
+                                     # CI runs L1 on Linux without -tags=homebrew; the macOS job runs those tests
 make test-coverage                   # coverage.out + coverage.html
 
 # Single test

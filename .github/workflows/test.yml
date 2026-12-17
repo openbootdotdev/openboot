@@ -18,17 +18,86 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Everything that can run on Linux does: hosted macOS arm64 capacity is scarce
+# and a job that never gets a Mac turns every gated check red. Only the
+# real-Homebrew integration tests and the destructive L4 suite need macOS, and
+# the `changes` job skips them when a PR cannot affect them.
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.classify.outputs.macos }}
+    steps:
+      - name: Checkout code
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          # The PR merge commit and its first parent (the base branch).
+          fetch-depth: 2
+
+      - name: Decide whether the macOS job is needed
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request) ;;
+            # Contract updates only change server-side fixtures: L2 covers them.
+            repository_dispatch) echo "macos=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            # Pushes to main and manual runs always get the full macOS suite,
+            # the backstop for anything a PR run skipped.
+            *) echo "macos=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+
+          macos=false
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              # Workflow changes skip macOS, except the workflow that runs it.
+              .github/workflows/test.yml) macos=true ;;
+              *.md|docs/*|.agents/*|LICENSE|demo.*|codecov.yml|.golangci.yml|.gitignore) ;;
+              .github/ISSUE_TEMPLATE/*|.github/labeler.yml|.github/required-checks.txt|.github/workflows/*) ;;
+              # Unit tests are not compiled into the binary L4 drives.
+              internal/*_test.go) ;;
+              *) macos=true ;;
+            esac
+            if [ "$macos" = true ]; then
+              echo "macOS job needed: $f changed"
+              break
+            fi
+          done < <(git diff --name-only HEAD^1 HEAD)
+
+          if [ "$macos" = false ]; then
+            echo "No change needs macOS; skipping the macOS job."
+          fi
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+
+      - name: Vet
+        run: go vet ./...
+
   unit:
     name: unit (L1)
-    runs-on: macos-15
-    # Keep the full 60-minute VM budget after the read-only checks.
-    timeout-minutes: 90
-    outputs:
-      lint: ${{ steps.lint.outcome }}
-      smoke: ${{ steps.smoke.outcome }}
-      compat: ${{ steps.compat.outcome }}
-      vm: ${{ steps.vm.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       id-token: write
       contents: read
@@ -40,18 +109,35 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: "go.mod"
+          # Managed below: setup-go keys its cache on go.sum alone, so it never
+          # refreshes and stored test results go stale.
+          cache: false
 
-      - name: golangci-lint
-        id: lint
-        uses: golangci/golangci-lint-action@v9
+      # Go reruns only the packages whose code, dependencies, test files or
+      # read inputs changed; everything else reports "(cached)".
+      - name: Restore Go build and test cache
+        id: go-cache
+        uses: actions/cache/restore@v6
         with:
-          version: v2.15.0
-
-      - name: Vet
-        run: go vet ./...
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-
 
       - name: Run unit + contract tests
         run: make test-coverage
+
+      - name: Save Go build and test cache
+        if: always() && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
       - name: Upload coverage to Codecov
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -73,6 +159,18 @@ jobs:
             coverage.html
           retention-days: 7
 
+  curl-bash-smoke:
+    name: curl|bash smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+
       - name: Build
         run: make build
 
@@ -86,7 +184,6 @@ jobs:
           done
 
       - name: Run curl|bash install (dry-run)
-        id: smoke
         env:
           HOME: ${{ runner.temp }}/smoke-home
           OPENBOOT_DISABLE_AUTOUPDATE: "1"
@@ -98,49 +195,42 @@ jobs:
         if: always()
         run: if test -f /tmp/mock-pid; then kill "$(cat /tmp/mock-pid)" 2>/dev/null || true; fi
 
+  cli-compat:
+    name: old-cli compat
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+
       - name: Get previous release version
         id: prev
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "arm64" ]; then
-            ASSET="openboot-darwin-arm64"
-          else
-            ASSET="openboot-darwin-amd64"
-          fi
-          PREV=$(curl --retry 3 -fsS https://api.github.com/repos/openbootdotdev/openboot/releases \
-            -H "Authorization: Bearer $GITHUB_TOKEN" | \
-            ASSET="$ASSET" python3 -c "
-          import json, os, sys
-          asset = os.environ['ASSET']
-          releases = json.load(sys.stdin)
-          # Keep stable releases that still have the binary asset for this arch.
-          # Some older releases have had their binaries deleted (e.g. v0.55.1),
-          # so fall back to the most recent release that is still downloadable.
-          stable = [r for r in releases
-                    if not r.get('prerelease') and not r.get('draft')
-                    and any(a.get('name') == asset for a in r.get('assets', []))]
-          if stable:
-              print(stable[0]['tag_name'])
-          else:
-              sys.exit('No previous stable release has the required macOS binary')
-          ")
-          echo "version=$PREV" >> $GITHUB_OUTPUT
+          PREV=""
+          for i in 1 2 3; do
+            PREV=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
+              --json tagName --jq '.[0].tagName') && [ -n "$PREV" ] && break
+            sleep 5
+          done
+          test -n "$PREV" || { echo "::error::No previous stable release found"; exit 1; }
+          echo "version=$PREV" >> "$GITHUB_OUTPUT"
 
-      - name: Download previous release binary
+      # Releases ship macOS binaries only; the CLI builds for Linux from the
+      # same tag, which exercises the same client code against the mock API.
+      - name: Build previous release from source
+        env:
+          VER: ${{ steps.prev.outputs.version }}
         run: |
-          VER="${{ steps.prev.outputs.version }}"
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "arm64" ]; then
-            SUFFIX="darwin-arm64"
-          else
-            SUFFIX="darwin-amd64"
-          fi
-          curl -fsSL \
-            "https://github.com/openbootdotdev/openboot/releases/download/${VER}/openboot-${SUFFIX}" \
-            -o /tmp/openboot-prev
-          chmod +x /tmp/openboot-prev
+          git worktree add --detach "$RUNNER_TEMP/prev" "$VER"
+          (cd "$RUNNER_TEMP/prev" && go build -o /tmp/openboot-prev ./cmd/openboot)
 
       - name: Start mock server for compat test
         run: |
@@ -152,30 +242,21 @@ jobs:
           done
 
       - name: Run previous binary against current mock
-        id: compat
         env:
           HOME: ${{ runner.temp }}/compat-home
           OPENBOOT_DISABLE_AUTOUPDATE: "1"
+          OPENBOOT_API_URL: http://localhost:18889
         run: |
           mkdir -p "$HOME"
           if /tmp/openboot-prev install --help >/dev/null 2>&1; then
-            OPENBOOT_DRY_RUN=true OPENBOOT_API_URL=http://localhost:18889 \
-              /tmp/openboot-prev install -s testuser/test-config
+            /tmp/openboot-prev install -s testuser/test-config --dry-run
           else
-            OPENBOOT_DRY_RUN=true OPENBOOT_API_URL=http://localhost:18889 \
-              /tmp/openboot-prev -s -u testuser/test-config
+            /tmp/openboot-prev -s -u testuser/test-config --dry-run
           fi
 
       - name: Stop compat mock server
         if: always()
         run: if test -f /tmp/compat-mock-pid; then kill "$(cat /tmp/compat-mock-pid)" 2>/dev/null || true; fi
-
-      # This suite changes the host. Keep it last and PR-only.
-      - name: Run L4 VM tests
-        id: vm
-        if: github.event_name == 'pull_request'
-        timeout-minutes: 60
-        uses: ./.github/actions/vm-e2e
 
   contract:
     name: contract schema (L2)
@@ -227,52 +308,55 @@ jobs:
           OPENBOOT_CONTRACT_DIR: ${{ github.workspace }}/.contract
         run: go test -v -tags=contract ./test/contract
 
-  # Keep the protected check names. A cancelled job or skipped step must
-  # never satisfy a required check, even if the other steps succeeded.
-  lint:
-    name: lint
-    needs: unit
-    if: always()
-    runs-on: ubuntu-latest
+  macos:
+    name: macOS (Homebrew + L4)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-15
+    # Keep the full 60-minute VM budget after the read-only checks.
+    timeout-minutes: 75
     steps:
-      - name: Require macOS job and lint step to pass
-        env:
-          MACOS_RESULT: ${{ needs.unit.result }}
-          STEP_RESULT: ${{ needs.unit.outputs.lint }}
-        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+      - name: Checkout code
+        uses: actions/checkout@v7
 
-  curl-bash-smoke:
-    name: curl|bash smoke
-    needs: unit
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require macOS job and smoke step to pass
-        env:
-          MACOS_RESULT: ${{ needs.unit.result }}
-          STEP_RESULT: ${{ needs.unit.outputs.smoke }}
-        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
 
-  cli-compat:
-    name: old-cli compat
-    needs: unit
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require macOS job and compat step to pass
-        env:
-          MACOS_RESULT: ${{ needs.unit.result }}
-          STEP_RESULT: ${{ needs.unit.outputs.compat }}
-        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+      # Covers the darwin-only files (internal/permissions) Linux skips.
+      - name: Vet (darwin)
+        run: go vet ./...
 
+      # Real-Homebrew queries are external state the Go test cache cannot see.
+      - name: Homebrew integration tests
+        run: go test -v -count=1 -timeout 10m -tags=homebrew ./test/integration/...
+
+      # This suite changes the host. Keep it last.
+      - name: Run L4 VM tests
+        timeout-minutes: 60
+        uses: ./.github/actions/vm-e2e
+
+  # Keeps the protected `vm-e2e` check name. It passes only when the macOS job
+  # succeeded, or when `changes` succeeded and decided macOS was not needed.
+  # A cancelled or unallocated macOS job never satisfies it.
   vm-e2e:
     name: vm-e2e
-    needs: unit
-    if: always() && github.event_name == 'pull_request'
+    needs: [changes, macos]
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require macOS job and vm step to pass
+      - name: Require macOS job to pass when needed
         env:
-          MACOS_RESULT: ${{ needs.unit.result }}
-          STEP_RESULT: ${{ needs.unit.outputs.vm }}
-        run: test "$MACOS_RESULT" = success && test "$STEP_RESULT" = success
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MACOS_NEEDED: ${{ needs.changes.outputs.macos }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+        run: |
+          set -eu
+          echo "changes=$CHANGES_RESULT macos_needed=$MACOS_NEEDED macos=$MACOS_RESULT"
+          test "$CHANGES_RESULT" = success
+          if [ "$MACOS_NEEDED" = true ]; then
+            test "$MACOS_RESULT" = success
+          else
+            test "$MACOS_RESULT" = skipped
+          fi

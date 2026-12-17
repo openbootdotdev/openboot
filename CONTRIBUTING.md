@@ -34,10 +34,10 @@ Tests are split across four tiers. Which one runs where:
 
 | Tier | What | How to run | When it runs |
 |------|------|------------|--------------|
-| **L1 Unit + Integration + Contract** | Pure-Go logic with faked `Runner` *plus* real `brew` / `git` / `npm` against temp dirs and real `httptest` servers | `make test-unit` (~75s) | Every push (pre-push hook); CI on push/PR |
+| **L1 Unit + Integration + Contract** | Pure-Go logic with faked `Runner` *plus* real `brew` / `git` / `npm` against temp dirs and real `httptest` servers. Real-`brew` tests carry the `homebrew` build tag. | `make test-unit` (~75s, includes `-tags=homebrew`) | Every push (pre-push hook); CI on push/PR: Linux without the tag, the macOS job with it |
 | **L2 Contract schema** | JSON schema validation against [openboot-contract](https://github.com/openbootdotdev/openboot-contract) | (runs in CI only) | CI on push/PR |
 | **L3 E2E binary** | Compiled binary driven by scripts; `-tags=e2e` | `make test-e2e` | CI on release |
-| **L4 VM e2e** | Full destructive suite (`-tags="e2e,vm"`). Installs real packages, modifies `~/.zshrc`, writes `defaults`. Each run requires a clean macOS host (Apple Silicon). | CI only — `test.yml` on `macos-15` | Every PR as the required `vm-e2e` check. No local target. |
+| **L4 VM e2e** | Full destructive suite (`-tags="e2e,vm"`). Installs real packages, modifies `~/.zshrc`, writes `defaults`. Each run requires a clean macOS host (Apple Silicon). | CI only — `test.yml` on `macos-15` | PRs that can affect it, and every push to `main`, as the required `vm-e2e` check. No local target. |
 
 Rules of thumb:
 
@@ -47,17 +47,21 @@ Rules of thumb:
 
 ## VM E2E
 
-Each PR gets one fresh `macos-15` Apple Silicon VM in `test.yml`.
-The destructive L4 suite runs last in `unit (L1)` and reports the required
-`vm-e2e` check. The standalone `vm-e2e-spike.yml` workflow uses the same
-suite for manual runs and the spike branch.
+`test.yml` runs everything else on Linux. One `macOS (Homebrew + L4)` job
+on a fresh `macos-15` Apple Silicon VM runs the `homebrew`-tagged
+integration tests, then the destructive L4 suite, and reports the required
+`vm-e2e` check. PRs that only change docs, agent files, other workflows or
+`internal/**/*_test.go` skip it; pushes to `main` always run it. See
+[docs/MERGE_POLICY.md](docs/MERGE_POLICY.md). The standalone
+`vm-e2e-spike.yml` workflow uses the same suite for manual runs and the
+spike branch.
 
 ## Git Hooks
 
 `make install-hooks` symlinks two hooks from `scripts/hooks/` into `.git/hooks/`:
 
 - **pre-commit** (<5s) — `go vet` + `go build`. Early-exits when no `.go` files are staged.
-- **pre-push** (~75s) — `go test -race ./...` (L1 suite: unit + integration + contract).
+- **pre-push** (~75s) — `go test -race -tags=homebrew ./...` (L1 suite: unit + integration + contract).
 
 Skip once with git's standard bypass flag. Remove entirely with `make uninstall-hooks`.
 
@@ -69,7 +73,7 @@ Skip once with git's standard bypass flag. Remove entirely with `make uninstall-
 
 **Don't assume filesystem state.** Use `t.TempDir()` and `t.Setenv("HOME", t.TempDir())` when code reads `~/.something`.
 
-Integration tests live alongside L1 in `test/integration/` and *may* touch the real filesystem but only inside temp dirs. They must not depend on the developer's `~/.dotfiles`, `~/.zshrc`, or similar, and must only read (never install/uninstall) real `brew` / `npm` / `git` state.
+Integration tests live alongside L1 in `test/integration/` and *may* touch the real filesystem but only inside temp dirs. Tests that need the real `brew` go in a file with `//go:build homebrew` so the Linux CI job can skip them. They must not depend on the developer's `~/.dotfiles`, `~/.zshrc`, or similar, and must only read (never install/uninstall) real `brew` / `npm` / `git` state.
 
 ## Code Expectations
 
