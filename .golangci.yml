@@ -2,6 +2,10 @@ version: "2"
 
 run:
   timeout: 5m
+  # Keep the real-Homebrew integration tests linted even though plain
+  # `go test ./...` (the Linux CI job) excludes them.
+  build-tags:
+    - homebrew
 
 formatters:
   enable:
