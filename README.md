@@ -1,183 +1,193 @@
-# OpenBoot
-
-> Setting up a new Mac shouldn't take two hours of your weekend.
->
-> **[openboot.dev](https://openboot.dev)**
+<h1 align="center">OpenBoot</h1>
 
 <p align="center">
-  <a href="https://github.com/openbootdotdev/openboot/stargazers"><img src="https://img.shields.io/github/stars/openbootdotdev/openboot?style=social" alt="GitHub stars"></a>
-  <a href="https://github.com/openbootdotdev/openboot/releases"><img src="https://img.shields.io/github/v/release/openbootdotdev/openboot" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/openbootdotdev/openboot" alt="License"></a>
-  <a href="https://codecov.io/gh/openbootdotdev/openboot"><img src="https://codecov.io/gh/openbootdotdev/openboot/branch/main/graph/badge.svg" alt="codecov"></a>
-  <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
-  <img src="https://img.shields.io/badge/built%20with-Go-00ADD8" alt="Go">
+  <strong>Take your dev setup to your next Mac.</strong><br>
+  Snapshot your tools, restore what you need and share your setup from the terminal.
 </p>
 
 <p align="center">
-  <img src="demo.gif" alt="OpenBoot Demo" width="800" />
+  <a href="https://github.com/openbootdotdev/openboot"><img src="https://img.shields.io/github/stars/openbootdotdev/openboot?style=social" alt="GitHub stars"></a>
+  <a href="https://github.com/openbootdotdev/openboot/releases"><img src="https://img.shields.io/github/v/release/openbootdotdev/openboot" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/-macOS-555" alt="macOS">
 </p>
 
-You know the drill. New Mac, same two-hour ritual:
+<p align="center">
+  <a href="https://openboot.dev">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#snapshot-and-restore">Restore</a> ·
+  <a href="https://openboot.dev/explore">Explore</a> ·
+  <a href="https://openboot.dev/docs">Docs</a>
+</p>
+
+<p align="center">
+  <img src="demo.gif" width="800" alt="OpenBoot previews the 8 essentials in a 36-tool setup, skips 3 already installed and shows the 5 remaining installs."><br>
+  <em>8 essentials, 3 installed, 5 to go.</em> &nbsp; <a href="#quick-setup">Try it</a>
+</p>
+
+## Quick start
+
+**On a fresh Mac**, run the [installer](scripts/install.sh) in Terminal. It sets up Xcode Command Line Tools and Homebrew if needed, installs OpenBoot and opens the wizard.
 
 ```bash
-brew install git node go python rust docker kubectl terraform
-brew install --cask visual-studio-code docker iterm2 chrome slack figma
-npm install -g typescript eslint prettier
-# dig through old laptop for .zshrc
-# re-configure git identity
-# tweak macOS settings one by one
-# two hours later, still missing something
+curl -fsSL https://openboot.dev/install.sh | bash
 ```
 
-Here's the alternative:
-
-```bash
-curl -fsSL openboot.dev/install.sh | bash
-```
-
-Pick what you need in a terminal UI. Takes minutes. Or snapshot your current Mac and share it—your whole team gets the same setup with one command.
-
-No tracking. No telemetry. Just works.
-
-## Why OpenBoot?
-
-Brewfiles are manual YAML editing. Nix has a brutal learning curve. Shell scripts break silently. Dotfile repos become unmaintainable after six months.
-
-OpenBoot is the first tool that handles **everything** — packages, dotfiles, shell config, macOS preferences, git identity — in an interactive TUI you can actually navigate. No config files to learn. No YAML to write. Just pick what you need and go.
-
-## Quick Start
-
-```bash
-curl -fsSL openboot.dev/install.sh | bash
-```
-
-Works on a fresh Mac — installs Homebrew, Xcode CLI tools, and everything else automatically.
-
-<details>
-<summary>Want to inspect the script first?</summary>
-
-```bash
-curl -fsSL openboot.dev/install.sh -o install.sh
-cat install.sh
-bash install.sh
-```
-
-</details>
-
-<details>
-<summary>Already have Homebrew?</summary>
+**Already have Homebrew?** Install the CLI and preview a developer setup.
 
 ```bash
 brew install openbootdotdev/tap/openboot
-openboot
+openboot install -p developer --dry-run
 ```
 
-</details>
+Press **Space** to toggle a package and **Enter** to review your plan. Run again without `--dry-run` to make your selections and install.
 
-Hit a snag? [Report an install or snapshot issue](https://github.com/openbootdotdev/openboot/issues/new?template=bug_report.yml). Want to help? [Pick a starter task](https://github.com/openbootdotdev/openboot/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+## Why OpenBoot?
 
-## How It Compares
+| What you want to do | Where to start |
+| --- | --- |
+| Move to a new Mac | [Capture a snapshot](#snapshot-and-restore) of your packages, Git identity, shell and supported macOS preferences. |
+| Start coding before you install every app | [Mark the essentials](#quick-setup) and install the rest later. |
+| Set up your first Mac | [Pick a preset](#presets), search the catalog and adjust the selection in your terminal. |
+| Onboard a teammate | [Share one config](#share-a-setup) with your tools, a dotfiles repository and shell settings. |
 
-| | OpenBoot | Brewfile | chezmoi | nix-darwin |
-|---|:---:|:---:|:---:|:---:|
-| Interactive package picker | **TUI** | manual edit | — | — |
-| Web dashboard | **[openboot.dev](https://openboot.dev)** | — | — | — |
-| Shareable install URL | `openboot install myalias` | — | — | — |
-| Snapshot & restore | full environment | — | dotfiles only | full (steep curve) |
-| Learning curve | **Low** | Low | High | Very High |
+**Planning a Mac upgrade?** Star this repo so you can find it on setup day.
 
-## What It Does
+## Snapshot and restore
 
-- **Homebrew packages & apps** — Installs Docker, VS Code, Chrome, whatever you need
-- **Dotfiles** — Clone your repo and symlink with GNU Stow, or skip it
-- **Shell config** — Sets up Oh-My-Zsh with useful aliases
-- **macOS settings** — Developer-friendly defaults for Dock, Finder, keyboard
-- **Git setup** — Asks for your name and email, configures git
-- **Smart about duplicates** — Detects what's already installed, skips it
-- **Snapshot** — Capture everything and save/publish to share with another Mac
+On your **old Mac**, save a snapshot to a file.
 
-## Essential Packages & Quick Setup
+```bash
+openboot snapshot --json > snapshot.json
+```
 
-Mark the tools you need to get back to work with `"essential": true` in a config file. For example, save this as `setup.json` and run `openboot install --from ./setup.json --dry-run` in a terminal.
+Copy `snapshot.json` privately to your **new Mac**. With OpenBoot installed, run this in the folder containing the file.
+
+```bash
+openboot snapshot --import snapshot.json --dry-run
+```
+
+Switch tabs with **Tab**, deselect items with **Space** and press **Enter** to preview the restore. When you're ready, run `openboot snapshot --import snapshot.json` and review your choices again. The preview leaves the file unchanged.
+
+<p align="center">
+  <img src="demo.snapshot.gif" width="800" alt="Saving a snapshot, copying it between two example home directories and reviewing command-line tools and apps on the new Mac.">
+</p>
+
+A snapshot records how to set up your tools. Keep a separate backup of your documents, app data and secrets. Package versions can change between capture and restore. [What a snapshot includes](https://openboot.dev/docs/snapshot)
+
+## Quick Setup
+
+[Open the demo config](examples/setup.json) and save it as `setup.json`, then run this in a terminal from the same directory.
+
+```bash
+openboot install --from setup.json --dry-run
+```
+
+The sample marks 8 of 36 tools as essential. **Quick Setup** selects those 8, **Full Setup** selects all 36, and **Custom Setup** opens the package picker. OpenBoot skips tools it finds installed on your Mac.
+
+Press **Space** on the review screen to skip Oh My Zsh, as shown in the demo. Quick Setup includes environment settings by default. To install only the tools, remove `--dry-run` and add `--packages-only`.
+
+<details>
+<summary>Mark essentials in your own config</summary>
+
+Mix entries with `"essential": true` and plain package names. Here Quick Setup selects Git and VS Code. Full Setup adds FFmpeg and Figma.
 
 ```json
 {
-  "packages": [{"name": "git", "essential": true}, "ffmpeg"],
-  "casks": [{"name": "visual-studio-code", "essential": true}, "figma"],
-  "shell": {"oh_my_zsh": true}
+  "packages": [{ "name": "git", "essential": true }, "ffmpeg"],
+  "casks": [{ "name": "visual-studio-code", "essential": true }, "figma"]
 }
 ```
 
-- **Quick Setup** installs Git and VS Code, applies the configured environment settings, then exits.
-- **Full Setup** installs all four packages and applies the same settings.
-- **Custom Setup** opens the package picker with all four selected.
+The wizard offers Quick Setup when a local or cloud config mixes essential and optional tools. With no essentials you go straight to the picker. If every package is essential, choose Full or Custom. Silent installs, non-interactive runs, `--pick` and saved sync sources skip this menu.
 
-Remove `--dry-run` to apply the reviewed plan. Run the same config again and choose Full Setup to install the rest. OpenBoot skips packages it finds already installed.
+To finish a partial setup, run the same config again and select Full Setup. Use the explicit file path or cloud config name to reopen the wizard.
 
-With no essentials, the wizard opens the usual picker. If every package is essential, it offers Full and Custom only. The menu also works with cloud configs that supply the flag. Silent installs, non-interactive runs, `--pick`, and saved sync sources keep their existing behavior.
+</details>
 
-## Web Dashboard
+## Share a setup
 
-[openboot.dev](https://openboot.dev) — if you'd rather click than type commands.
+Create a config in the [dashboard](https://openboot.dev/dashboard) or run `openboot snapshot` to review and publish a snapshot. Share the config link with your team. For example, teammates can preview a config at `openboot.dev/alice/frontend` with this command.
 
-- **Visual builder** — Pick packages with checkboxes instead of editing YAML
-- **Brewfile import** — Already have a Brewfile? Drop it in, it maps automatically
-- **Shareable links** — Every config gets a URL: `openboot.dev/yourname/my-setup`
-- **Team configs** — Share one link, everyone gets the same environment
+```bash
+openboot install alice/frontend --dry-run
+```
+
+Update the config as your tools change. The command in your onboarding guide stays the same. [Team guide](https://openboot.dev/docs/teams) · [Browse community configs](https://openboot.dev/explore)
 
 ## Presets
 
-Three starting points. Pick one, adjust in the TUI. [Full list →](https://openboot.dev/docs/presets)
+Start with `openboot install -p developer` or choose another [preset](https://openboot.dev/docs/presets). You can adjust the selection before installing.
 
-| Preset | What's In It |
-|--------|--------------|
-| **minimal** | CLI tools: ripgrep, fd, bat, fzf, lazygit, gh, Warp, Raycast, Rectangle |
-| **developer** | Minimal + Node, Go, Docker, VS Code, Chrome, OrbStack, TablePlus |
-| **full** | Developer + Python, Rust, kubectl, Terraform, Ollama, Cursor, Figma |
+| Preset | Examples |
+| --- | --- |
+| `minimal` | ripgrep, fd, fzf, lazygit, Raycast, Rectangle |
+| `developer` | Node.js, Go, Docker CLI, VS Code, OrbStack, TablePlus |
+| `full` | Python, Rust, kubectl, Terraform, Ollama, Cursor, Figma |
 
-Most people start with **developer** and uncheck what they don't need.
+## Already using a Brewfile?
 
-## Snapshot
+Keep it. [Homebrew Bundle](https://docs.brew.sh/Brew-Bundle-and-Brewfile) can save your packages with `brew bundle dump` and reinstall them with `brew bundle`.
 
-Already have a Mac set up the way you like? Save it.
+If you also want to choose tools interactively, link dotfiles with GNU Stow or configure your shell and macOS preferences, use **Import Brewfile** in the [dashboard](https://openboot.dev/dashboard). Review the imported packages and add the settings you want to share.
 
-```bash
-openboot snapshot
-```
+## Privacy and safety
 
-This captures everything: Homebrew packages, macOS settings, shell config, git identity. Upload it to [openboot.dev](https://openboot.dev) for a shareable URL, or save it locally with `--local`.
-
-When you restore a snapshot, you get everything back exactly as it was. [Docs →](https://openboot.dev/docs/snapshot)
-
-## For Teams
-
-New hire runs one command, gets the same environment as everyone else. [Guide →](https://openboot.dev/docs/teams)
-
-```bash
-curl -fsSL openboot.dev/yourteam/frontend | bash
-```
-
-Make your config on the [dashboard](https://openboot.dev/dashboard), put the one-liner in your onboarding docs. When your stack changes, update the config — the install command stays the same.
-
-## Advanced Usage
+- Local setups and snapshots work without an account. The CLI has no usage telemetry. Installation can check for OpenBoot updates and refresh the package catalog, even during a preview.
+- Review snapshots before sharing. They can include your Git name, email, hostname and installed apps.
+- Inspect unfamiliar configs and dotfiles repositories before applying them. Post-install scripts require explicit approval. [Read the threat model](THREAT_MODEL.md)
 
 <details>
-<summary><strong>CI / Automation</strong></summary>
+<summary>Inspect the installer before running it</summary>
+
+```bash
+curl -fsSL https://openboot.dev/install.sh -o install.sh
+less install.sh
+```
+
+After reviewing the script, run `bash install.sh` to start setup.
+
+</details>
+
+## FAQ
+
+**Which Macs can run OpenBoot?**
+
+The [release downloads](https://github.com/openbootdotdev/openboot/releases) include binaries for Apple Silicon and Intel. Check the [Homebrew requirements](https://docs.brew.sh/Installation) for your version of macOS.
+
+**Do I need to set up a new Mac to try it?**
+
+No. With the CLI installed, run `openboot install -p minimal --dry-run` in a terminal to explore the wizard on your current Mac.
+
+**Where does OpenBoot save local snapshots?**
+
+`openboot snapshot --local` writes to `~/.openboot/snapshot.json`. Use `--json` with shell redirection to choose a different filename.
+
+**What happens if I run OpenBoot again?**
+
+`openboot install` resumes a saved sync source if you have one. Otherwise it opens the wizard. Pass a preset, file or cloud config explicitly to start from that source.
+
+## Advanced usage
+
+<details>
+<summary>CI and automation</summary>
+
+With OpenBoot installed, use `--silent` to run without prompts. Preview first and remove `--dry-run` to apply.
 
 ```bash
 OPENBOOT_GIT_NAME="Your Name" \
 OPENBOOT_GIT_EMAIL="you@example.com" \
-curl -fsSL openboot.dev/install.sh | bash -s -- --preset developer --silent
+openboot install --preset developer --silent --dry-run
 ```
 
 </details>
 
 <details>
-<summary><strong>All Commands</strong></summary>
+<summary><strong>Commands</strong></summary>
 
 ```bash
-openboot                            # Resume last sync (or interactive if none)
-openboot install                    # Same as above, explicit
+openboot --help                     # Browse commands
+openboot install                    # Resume the last sync or open the wizard
 openboot install alice/dev-setup    # Install from a cloud config
 openboot install ./backup.json      # Install from a local file
 openboot install -p developer       # Install a built-in preset
@@ -188,24 +198,25 @@ openboot snapshot --local           # Save to ~/.openboot/snapshot.json
 openboot snapshot --publish         # Upload to openboot.dev
 openboot snapshot --import FILE     # Restore from a snapshot file
 
-openboot login / logout             # openboot.dev auth
+openboot login                      # Sign in to openboot.dev
+openboot logout                     # Sign out
 openboot doctor                     # Check system health and diagnose issues
 openboot update                     # Update, pin, or roll back OpenBoot
 openboot version                    # Print version
 ```
 
-Removed in v1.0: `pull`, `push`, `diff`, `clean`, `log`, `restore`, `init`, `setup-agent`. See [CHANGELOG.md](CHANGELOG.md) for migration.
+OpenBoot v1.0 removed `pull`, `push`, `diff`, `clean`, `log`, `restore`, `init`, `setup-agent`. See [CHANGELOG.md](CHANGELOG.md) for migration.
 
 </details>
 
 <details>
-<summary><strong>CLI Options</strong></summary>
+<summary><strong>Install options</strong></summary>
 
 ```
 -p, --preset NAME      Set preset (minimal, developer, full)
 -u, --user NAME        Use alias or openboot.dev username/slug config
     --from FILE        Install from a local config or snapshot JSON file
--s, --silent           Non-interactive mode (requires env vars)
+-s, --silent           Non-interactive mode
     --dry-run          Preview what would be installed
     --pick NAMES       Comma-separated packages to install from a remote config
     --packages-only    Install packages only, skip system config
@@ -220,54 +231,36 @@ Removed in v1.0: `pull`, `push`, `diff`, `clean`, `log`, `restore`, `init`, `set
 </details>
 
 <details>
-<summary><strong>Environment Variables</strong></summary>
+<summary><strong>Environment variables</strong></summary>
 
 | Variable | Description |
 |----------|-------------|
-| `OPENBOOT_GIT_NAME` | Git user name (required in silent mode) |
-| `OPENBOOT_GIT_EMAIL` | Git user email (required in silent mode) |
+| `OPENBOOT_GIT_NAME` | Git user name for silent mode |
+| `OPENBOOT_GIT_EMAIL` | Git user email for silent mode |
 | `OPENBOOT_PRESET` | Default preset |
 | `OPENBOOT_USER` | Config alias or username/slug |
+| `OPENBOOT_DISABLE_AUTOUPDATE` | Set to `1` to skip the CLI update check |
 
 </details>
 
----
+## Documentation and contributing
 
-## FAQ
+[Quick start](https://openboot.dev/docs/quick-start) · [Custom configs](https://openboot.dev/docs/custom-configs) · [CLI reference](https://openboot.dev/docs/cli-reference) · [Dotfiles template](https://github.com/openbootdotdev/dotfiles)
 
-**Do I need anything installed first?**
-macOS 12.0 or newer. Homebrew if you have it, but the installer will get it for you if not.
-
-**What if I already have some of these tools?**
-It checks what's installed and skips anything you already have.
-
-**Is my data tracked?**
-No. No telemetry, no analytics. Code is open source, check for yourself.
-
----
-
-## Docs
-
-📖 **[openboot.dev/docs](https://openboot.dev/docs)** — [Quick Start](https://openboot.dev/docs/quick-start) · [Presets](https://openboot.dev/docs/presets) · [Snapshot](https://openboot.dev/docs/snapshot) · [Custom Configs](https://openboot.dev/docs/custom-configs) · [Teams](https://openboot.dev/docs/teams)
-
-## Contributing
-
-Bug reports and feature requests: [open an issue](https://github.com/openbootdotdev/openboot/issues). Pull requests welcome.
+[Report a bug](https://github.com/openbootdotdev/openboot/issues/new?template=bug_report.yml), [find a starter issue](https://github.com/openbootdotdev/openboot/issues?q=is%3Aopen+label%3A%22good+first+issue%22) or read the [contributing guide](CONTRIBUTING.md).
 
 <details>
-<summary><strong>Development Setup</strong></summary>
+<summary>Build locally and record the demos</summary>
 
 ```bash
 git clone https://github.com/openbootdotdev/openboot.git
 cd openboot
-go build -o openboot ./cmd/openboot
+make build
 ./openboot install --dry-run
 ```
 
+To regenerate both GIF and WebM pairs, install VHS 2, FFmpeg and jq. Run `make build VERSION=1.2.0` from the corresponding source revision, then `bash scripts/demo-wrapper.sh`. The recordings use simulated Homebrew inventories, separate temporary homes and the real CLI in preview mode for both installs.
+
 </details>
 
----
-
-**[openboot.dev](https://openboot.dev)** · [Dashboard](https://openboot.dev/dashboard) · [Docs](https://openboot.dev/docs) · [Dotfiles template](https://github.com/openbootdotdev/dotfiles)
-
-**License:** MIT
+[MIT license](LICENSE)
