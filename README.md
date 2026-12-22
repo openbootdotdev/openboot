@@ -46,6 +46,7 @@ Press **Space** to toggle a package and **Enter** to review your plan. Run again
 
 | What you want to do | Where to start |
 | --- | --- |
+| Add AI tools to your current Mac | [Build an AI coding setup](https://openboot.dev/ai-coding-setup) with Claude Code, Codex CLI or OpenCode. Preview a packages-only install that keeps your shell and macOS settings. |
 | Move to a new Mac | [Capture a snapshot](#snapshot-and-restore) of your packages, Git identity, shell and supported macOS preferences. |
 | Start coding before you install every app | [Mark the essentials](#quick-setup) and install the rest later. |
 | Set up your first Mac | [Pick a preset](#presets), search the catalog and adjust the selection in your terminal. |
