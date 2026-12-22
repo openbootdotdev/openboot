@@ -51,9 +51,10 @@ main() {{
 if [ ! -t 0 ] && [ -e /dev/tty ]; then
   exec < /dev/tty || true
 fi
-export OPENBOOT_DRY_RUN=true
 export OPENBOOT_API_URL=http://localhost:{port}
-{binary} install -s -u testuser/test-config
+# The CLI ignores OPENBOOT_DRY_RUN (only scripts/install.sh reads it); the
+# flag keeps the smoke test from touching the host's package manager.
+{binary} install -s -u testuser/test-config --dry-run
 exit 0
 }}
 main

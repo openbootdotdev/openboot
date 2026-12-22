@@ -370,13 +370,13 @@ func PlanFromSelection(opts *config.InstallOptions, selected map[string]bool, on
 // planFromRemoteConfig, exactly like the declarative slug path — no prompts.
 func PlanForRemoteSelection(opts *config.InstallOptions, rc *config.RemoteConfig, selected map[string]bool, online []config.Package) InstallPlan {
 	f := *rc
-	f.Packages = filterEntriesBySelection(rc.Packages, selected)
-	f.Casks = filterEntriesBySelection(rc.Casks, selected)
-	f.Npm = filterEntriesBySelection(rc.Npm, selected)
-	f.Bun = filterEntriesBySelection(rc.Bun, selected)
-	f.Uv = filterEntriesBySelection(rc.Uv, selected)
-	f.Cargo = filterEntriesBySelection(rc.Cargo, selected)
-	f.Go = filterEntriesBySelection(rc.Go, selected)
+	f.Packages = filterEntriesBySelection("brew", rc.Packages, selected)
+	f.Casks = filterEntriesBySelection("cask", rc.Casks, selected)
+	f.Npm = filterEntriesBySelection("npm", rc.Npm, selected)
+	f.Bun = filterEntriesBySelection("bun", rc.Bun, selected)
+	f.Uv = filterEntriesBySelection("uv", rc.Uv, selected)
+	f.Cargo = filterEntriesBySelection("cargo", rc.Cargo, selected)
+	f.Go = filterEntriesBySelection("go", rc.Go, selected)
 
 	plan := InstallPlan{
 		Version:          opts.Version,
@@ -407,10 +407,10 @@ func PlanForRemoteSelection(opts *config.InstallOptions, rc *config.RemoteConfig
 	return plan
 }
 
-func filterEntriesBySelection(in config.PackageEntryList, selected map[string]bool) config.PackageEntryList {
+func filterEntriesBySelection(manager string, in config.PackageEntryList, selected map[string]bool) config.PackageEntryList {
 	out := make(config.PackageEntryList, 0, len(in))
 	for _, e := range in {
-		if selected[e.Name] {
+		if selected[e.Name] || selected[config.PackageKey(manager, e.Name)] {
 			out = append(out, e)
 		}
 	}

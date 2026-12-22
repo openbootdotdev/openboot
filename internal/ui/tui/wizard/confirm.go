@@ -49,7 +49,12 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	rows := m.confirmRows()
 	switch msg.String() {
 	case "esc":
-		m.screen = scrSelect
+		if m.hasSetupChoices() && m.loadouts[m.loadCur].selection != nil {
+			m.screen, m.hoverRow = scrBoot, -1
+			m.selected = m.customSelection
+		} else {
+			m.screen = scrSelect
+		}
 	case "up", "k":
 		if m.confCur > 0 {
 			m.confCur--
@@ -91,6 +96,9 @@ func (m Model) confirmBody(_, _ int) string {
 	var b []string
 	b = append(b, "")
 	b = append(b, "")
+	if m.hasSetupChoices() {
+		title += " · " + m.loadouts[m.loadCur].name
+	}
 	b = append(b, pad+fg(cTextHi).Bold(true).Render(title))
 	b = append(b, pad+fg(cDim3).Render(detail))
 	b = append(b, "")

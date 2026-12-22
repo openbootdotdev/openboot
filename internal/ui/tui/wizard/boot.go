@@ -1,15 +1,18 @@
 package wizard
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/openbootdotdev/openboot/internal/brew"
 	"github.com/openbootdotdev/openboot/internal/config"
+	"github.com/openbootdotdev/openboot/internal/ecosystem"
 	"github.com/openbootdotdev/openboot/internal/macos"
 	"github.com/openbootdotdev/openboot/internal/npm"
 	"github.com/openbootdotdev/openboot/internal/system"
@@ -33,11 +36,12 @@ func newProbes() []probeRow {
 	}
 }
 
-// loadout is a starting-point preset offered on the boot screen.
+// A loadout is either a catalog preset or a setup choice for a saved config.
 type loadout struct {
-	key    string
-	name   string
-	preset string // backing preset name in config
+	key       string
+	name      string
+	preset    string          // backing preset name in config
+	selection map[string]bool // Quick or Full, nil for Custom
 }
 
 func newLoadouts() []loadout {
@@ -100,9 +104,11 @@ func (m Model) onProbeDone(msg probeDoneMsg) (tea.Model, tea.Cmd) {
 	if m.probeIdx < len(m.probes) {
 		return m, m.runProbe(m.probeIdx)
 	}
-	// Config mode: the remote config already answers the loadout question —
-	// go straight to reviewing its (preselected) packages.
+	// Unmarked configs keep the original preselected package picker.
 	if m.rc != nil {
+		if m.hasSetupChoices() {
+			return m, nil
+		}
 		return m.enterSelect(m.selected)
 	}
 	// A preset given on the CLI (-p / OPENBOOT_PRESET) already answers the
@@ -153,31 +159,40 @@ func brewHealth() (string, bool) {
 	return "Homebrew — healthy", true
 }
 
-// scanInstalled returns the set of catalog package names already present on the
-// system (brew formulae, casks, and npm globals).
+// scanInstalled probes each manager once. Apply rechecks installed state
+// independently if a probe fails or another package provides a dependency.
 func scanInstalled(cats []config.Category) map[string]bool {
-	installed := map[string]bool{}
 	formulae, casks, _ := brew.GetInstalledPackages()
 	npmPkgs, _ := npm.GetInstalledPackages()
+	byManager := map[string]map[string]bool{"brew": formulae, "cask": casks, "npm": npmPkgs}
+	installed := map[string]bool{}
 	for _, cat := range cats {
 		for _, p := range cat.Packages {
-			switch {
-			case p.IsNpm:
-				if npmPkgs[p.Name] {
-					installed[p.Name] = true
-				}
-			case p.IsCask:
-				if casks[p.Name] {
-					installed[p.Name] = true
-				}
-			default:
-				if formulae[p.Name] {
-					installed[p.Name] = true
-				}
+			manager := pkgType(p)
+			if _, ok := byManager[manager]; !ok {
+				byManager[manager] = scanEcosystem(manager)
+			}
+			if byManager[manager][ecosystem.NormalizePackage(manager, p.Name)] {
+				installed[p.SelectionKey()] = true
 			}
 		}
 	}
 	return installed
+}
+
+func scanEcosystem(manager string) map[string]bool {
+	mgr := ecosystem.ByName(manager)
+	if mgr == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	names, _ := mgr.List(ctx)
+	found := make(map[string]bool, len(names))
+	for _, name := range names {
+		found[ecosystem.NormalizePackage(manager, name)] = true
+	}
+	return found
 }
 
 func catalogSummary(cats []config.Category) string {
@@ -212,6 +227,9 @@ func (m Model) updateBoot(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.pickLoadout(i)
 		}
 	case "c":
+		if m.hasSetupChoices() {
+			return m.pickLoadout(len(m.loadouts) - 1)
+		}
 		return m.enterSelect(map[string]bool{})
 	case "enter":
 		return m.pickLoadout(m.loadCur)
@@ -220,6 +238,15 @@ func (m Model) updateBoot(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) pickLoadout(i int) (tea.Model, tea.Cmd) {
+	if m.hasSetupChoices() {
+		m.loadCur = i
+		if sel := m.loadouts[i].selection; sel != nil {
+			m.customSelection, m.selected = m.selected, sel
+			return m.enterConfirm()
+		}
+		m.selFocus = focusList
+		return m.enterSelect(m.selected)
+	}
 	return m.enterSelect(config.GetPackagesForPreset(m.loadouts[i].preset))
 }
 
@@ -268,6 +295,9 @@ func (m Model) bootBody(w, _ int) string {
 	b = append(b, "")
 
 	if m.probeIdx >= len(m.probes) {
+		if m.hasSetupChoices() {
+			return strings.Join(append(b, m.setupMenu(pad)...), "\n")
+		}
 		b = append(b, pad+fg(cMuted3).Render("Choose a starting point — or press ")+
 			fg(cAccent).Render("c")+fg(cMuted3).Render(" to hand-pick:"))
 		b = append(b, "")

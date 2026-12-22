@@ -798,11 +798,12 @@ func TestShowUploadedConfigInfo_Private(t *testing.T) {
 	assert.Contains(t, out, "private")
 }
 
-func TestShowUploadedConfigInfo_EmptyVisibility_DefaultsToPrivate(t *testing.T) {
+func TestShowUploadedConfigInfo_EmptyVisibility_Unconfirmed(t *testing.T) {
 	out := captureStderr(t, func() {
 		showUploadedConfigInfo("", "https://openboot.dev/a/b", "openboot install a/b")
 	})
-	// Empty visibility hits the default case (private-like message).
+	assert.NotContains(t, out, "private")
+	assert.Contains(t, out, "Could not confirm visibility")
 	assert.Contains(t, out, "Manage your config")
 }
 
