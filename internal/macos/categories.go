@@ -7,6 +7,12 @@ type PrefCategory struct {
 	Prefs []Preference
 }
 
+// SnapshotOnlyPreferences are copied when explicitly set on the source Mac.
+// A standard install must leave them alone.
+var SnapshotOnlyPreferences = []Preference{
+	{Domain: "com.apple.dock", Key: "minimize-to-application", Type: "bool", Desc: "Minimize windows into application icon"},
+}
+
 // DefaultCategories groups DefaultPreferences by logical category.
 var DefaultCategories = []PrefCategory{
 	{

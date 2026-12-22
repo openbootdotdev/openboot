@@ -23,8 +23,8 @@ type Preference struct {
 	Host string
 }
 
-// DefaultPreferences is derived from DefaultCategories and is the single source
-// of truth for all macOS preferences. Add or change preferences in categories.go.
+// DefaultPreferences is derived from DefaultCategories and applies to standard installs.
+// Preferences captured only for migration live in SnapshotOnlyPreferences.
 var DefaultPreferences = func() []Preference {
 	var prefs []Preference
 	for _, cat := range DefaultCategories {

@@ -4,11 +4,40 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCaptureDockMinimizeToApplication(t *testing.T) {
+	const domain, key = "com.apple.dock", "minimize-to-application"
+	for _, value := range []string{"1", "0", "unset"} {
+		t.Run(value, func(t *testing.T) {
+			prefs := captureMacOSPrefs(func(name string, args ...string) (string, error) {
+				if name == "defaults" && slices.Equal(args, []string{"read", domain, key}) && value != "unset" {
+					return value, nil
+				}
+				return "", errors.New("not set")
+			})
+			var matches []MacOSPref
+			for _, p := range prefs {
+				if p.Domain == domain && p.Key == key {
+					matches = append(matches, p)
+				}
+			}
+			if value == "unset" {
+				assert.Empty(t, matches)
+				return
+			}
+			require.Len(t, matches, 1)
+			assert.Equal(t, "bool", matches[0].Type)
+			assert.Equal(t, value, matches[0].Value)
+			assert.False(t, matches[0].Unset)
+		})
+	}
+}
 
 // TestParseLines tests the parseLines function.
 func TestParseLines(t *testing.T) {
