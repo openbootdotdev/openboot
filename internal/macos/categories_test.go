@@ -48,6 +48,15 @@ func TestDefaultPreferences_NoDuplicateKeys(t *testing.T) {
 	}
 }
 
+func TestSnapshotOnlyPreferencesExcludedFromDefaults(t *testing.T) {
+	for _, pref := range SnapshotOnlyPreferences {
+		for _, defaultPref := range DefaultPreferences {
+			assert.False(t, pref.Domain == defaultPref.Domain && pref.Key == defaultPref.Key && pref.Host == defaultPref.Host,
+				"snapshot-only preference %s/%s must not be applied by a standard install", pref.Domain, pref.Key)
+		}
+	}
+}
+
 func TestDefaultCategories_PrefsHaveRequiredFields(t *testing.T) {
 	validTypes := map[string]bool{"bool": true, "int": true, "float": true, "string": true}
 	for _, cat := range DefaultCategories {

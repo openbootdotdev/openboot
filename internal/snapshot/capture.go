@@ -466,44 +466,45 @@ func CaptureTaps() ([]string, error) {
 }
 
 func CaptureMacOSPrefs() ([]MacOSPref, error) {
-	prefs := []MacOSPref{}
+	return captureMacOSPrefs(system.RunCommandOutput), nil
+}
 
-	for _, p := range macos.DefaultPreferences {
+func captureMacOSPrefs(read func(string, ...string) (string, error)) []MacOSPref {
+	prefs := []MacOSPref{}
+	capture := func(p macos.Preference, includeUnset bool) {
 		args := []string{}
 		if p.Host == "currentHost" {
 			args = append(args, "-currentHost")
 		}
 		args = append(args, "read", p.Domain, p.Key)
 
-		output, err := system.RunCommandOutput("defaults", args...)
+		value, err := read("defaults", args...)
 		if err != nil {
-			// Key isn't set on this machine — record it with the catalog's
-			// default value and the Unset marker so consumers (UI, restore,
-			// diff, publish) can distinguish "user has the macOS default"
-			// from "user explicitly chose the catalog value".
-			prefs = append(prefs, MacOSPref{
-				Domain: p.Domain,
-				Key:    p.Key,
-				Type:   p.Type,
-				Value:  p.Value,
-				Desc:   p.Desc,
-				Host:   p.Host,
-				Unset:  true,
-			})
-			continue
+			// Standard preferences carry a catalog fallback. Snapshot-only
+			// settings have no fallback to publish or restore.
+			if !includeUnset {
+				return
+			}
+			value = p.Value
 		}
-
 		prefs = append(prefs, MacOSPref{
 			Domain: p.Domain,
 			Key:    p.Key,
 			Type:   p.Type,
-			Value:  output,
+			Value:  value,
 			Desc:   p.Desc,
 			Host:   p.Host,
+			Unset:  err != nil,
 		})
 	}
 
-	return prefs, nil
+	for _, p := range macos.DefaultPreferences {
+		capture(p, true)
+	}
+	for _, p := range macos.SnapshotOnlyPreferences {
+		capture(p, false)
+	}
+	return prefs
 }
 
 func CaptureGit() (*GitSnapshot, error) {
